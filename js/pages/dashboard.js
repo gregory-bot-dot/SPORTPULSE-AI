@@ -3,7 +3,7 @@
    SPORTPULSE AI — DASHBOARD
    Analyse 10 matchs + prédictions Poisson
    API-Football + API Ninjas
-   Version 1.3
+   Version 1.4
 ========================================== */
 
 const Dashboard = {
@@ -31,7 +31,6 @@ const Dashboard = {
           <div class="dashboard-date">${today}</div>
         </section>
 
-        <!-- ANALYSE REMONTÉE EN HAUT -->
         <section class="dashboard-panel">
           <div class="dashboard-panel-header">
             <div>
@@ -40,7 +39,7 @@ const Dashboard = {
                 Statistiques des 10 derniers matchs et modèle Poisson
               </p>
             </div>
-            <span class="badge badge-accent">v1.3</span>
+            <span class="badge badge-accent">v1.4</span>
           </div>
 
           <div class="dashboard-analysis-actions">
@@ -316,6 +315,34 @@ const Dashboard = {
   },
 
   // ==========================================
+  // IDENTIFICATION DU FOURNISSEUR
+  // ==========================================
+
+  getFixtureProvider(fixture) {
+    const source = String(
+      fixture?.source ||
+      fixture?.provider ||
+      fixture?.fixture?.source ||
+      ""
+    ).toLowerCase();
+
+    const fixtureId = String(
+      fixture?.fixture?.id ||
+      fixture?.id ||
+      ""
+    ).toLowerCase();
+
+    if (
+      source.includes("ninjas") ||
+      fixtureId.startsWith("ninjas:")
+    ) {
+      return "api-ninjas";
+    }
+
+    return "auto";
+  },
+
+  // ==========================================
   // IDENTIFICATION DES ÉQUIPES
   // ==========================================
 
@@ -332,8 +359,6 @@ const Dashboard = {
       return id;
     }
 
-    // API Ninjas : le nom peut servir d'identifiant
-    // pour demander l'historique de l'équipe au Worker.
     return team.name || null;
   },
 
@@ -371,8 +396,6 @@ const Dashboard = {
         return;
       }
 
-      // API-Football et API Ninjas utilisent des identifiants
-      // différents. On sélectionne les matchs à partir des noms.
       const fixture = fixtures.find(f =>
         f?.teams?.home?.name &&
         f?.teams?.away?.name &&
@@ -404,6 +427,10 @@ const Dashboard = {
         return;
       }
 
+      // Détection du fournisseur du match.
+      // API Ninjas est explicitement transmis au Worker.
+      const provider = this.getFixtureProvider(fixture);
+
       container.innerHTML = `
         <p class="dashboard-loading">
           ⏳ Récupération des historiques de
@@ -413,6 +440,9 @@ const Dashboard = {
         </p>
         <p class="dashboard-analysis-source">
           Compétition : ${this.escapeHtml(leagueSlug)}
+        </p>
+        <p class="dashboard-analysis-source">
+          Source : ${provider === "api-ninjas" ? "API Ninjas" : "Détection automatique"}
         </p>
       `;
 
@@ -427,18 +457,22 @@ const Dashboard = {
         );
       }
 
-      // Les identifiants numériques fonctionnent avec API-Football.
-      // Les noms d'équipes sont utilisés avec le fallback API Ninjas.
+      // IMPORTANT :
+      // Le quatrième argument force le fournisseur lorsque
+      // le match provient de la source API Ninjas.
       const [homeForm, awayForm] = await Promise.all([
         window.SPORTPULSE_DATA.getTeamForm(
           homeIdentifier,
           homeTeam.name,
-          leagueSlug
+          leagueSlug,
+          provider
         ),
+
         window.SPORTPULSE_DATA.getTeamForm(
           awayIdentifier,
           awayTeam.name,
-          leagueSlug
+          leagueSlug,
+          provider
         )
       ]);
 
@@ -446,6 +480,15 @@ const Dashboard = {
         throw new Error(
           "Le service n'a pas retourné un historique de matchs exploitable."
         );
+      }
+
+      if (!homeForm.length || !awayForm.length) {
+        this.showMessage(
+          container,
+          "Historique indisponible",
+          "Aucun historique exploitable n'a été retourné pour l'une des deux équipes."
+        );
+        return;
       }
 
       const analysis = window.SPORTPULSE_ANALYSIS.analyzeMatch(
@@ -803,5 +846,5 @@ const Dashboard = {
 window.SPORTPULSE_DASHBOARD = Dashboard;
 
 console.log(
-  "SPORTPULSE AI — Dashboard v1.3 chargé : API-Football + API Ninjas + Poisson"
+  "SPORTPULSE AI — Dashboard v1.4 chargé : API-Football + API Ninjas + Poisson"
 );
