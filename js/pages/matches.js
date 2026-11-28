@@ -627,6 +627,7 @@ const Matches = {
 
         ${panel(home, hs, hf)}
         ${panel(away, as, af)}
+        ${h2hHTML}
         ${predictionHTML}
 
         <p style="font-size:11px;opacity:.55;margin-top:16px;">
