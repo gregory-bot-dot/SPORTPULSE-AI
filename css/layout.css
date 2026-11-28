@@ -175,3 +175,15 @@
     align-items: flex-start;
   }
 }
+
+/* FIX GLOBAL : masquer réellement les pages inactives */
+.page-section[hidden] {
+  display: none !important;
+}
+
+/* La page active reste visible */
+.page-section:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
