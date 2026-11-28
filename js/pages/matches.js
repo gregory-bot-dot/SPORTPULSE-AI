@@ -224,7 +224,7 @@ const Matches = {
   },
 
   // ==========================================
-  // CARTE DE MATCH (Le clic ouvre la modale)
+  // CARTE DE MATCH
   // ==========================================
 
   createCard(match) {
@@ -289,7 +289,6 @@ const Matches = {
     card.dataset.status = statusInfo.type;
     card.append(league, teams, footer);
 
-    // ✅ Ouvre la modale au clic
     card.addEventListener("click", () => {
       this.openMatchDetails(match);
     });
@@ -298,509 +297,485 @@ const Matches = {
   },
 
   // ==========================================
-  // MODALE DE DÉTAILS DU MATCH
+  // MODALE + ANALYSE DE SECOURS
   // ==========================================
 
   openMatchDetails(match) {
-    // On supprime une éventuelle modale déjà ouverte
-    const existingModal = document.getElementById("sportpulse-match-modal");
-    if (existingModal) existingModal.remove();
-
+    const old = document.getElementById("sportpulse-match-modal");
+    if (old) old.remove();
     const overlay = document.createElement("div");
     overlay.id = "sportpulse-match-modal";
     overlay.className = "match-modal-overlay";
-
-    const isNumericId = /^\d+$/.test(String(match.fixture?.id));
-    const hasScore = match.goals?.home !== null && match.goals?.home !== undefined;
-    const scoreText = hasScore ? `${match.goals.home} - ${match.goals.away}` : "VS";
-
+    const numeric = /^\\d+$/.test(String(match.fixture?.id));
+    const home = match.teams?.home?.name || "Équipe domicile";
+    const away = match.teams?.away?.name || "Équipe extérieure";
+    const date = match.fixture?.date || new Date().toISOString();
+    const score = match.goals?.home != null && match.goals?.away != null ? `${match.goals.home} - ${match.goals.away}` : "VS";
     overlay.innerHTML = `
       <div class="match-modal">
         <button class="match-modal-close" id="match-modal-close">✕</button>
         <div class="match-modal-header">
-          <div class="match-league-name" style="font-size:12px;opacity:0.6;">${match.league?.name || "Compétition"}</div>
-          <div class="match-modal-teams">
-            <span>${match.teams?.home?.name}</span>
-            <span class="match-modal-score">${scoreText}</span>
-            <span>${match.teams?.away?.name}</span>
-          </div>
-          <div style="font-size:12px;opacity:0.6;margin-top:8px;">
-            ${this.formatDateLabel(match.fixture?.date.split('T')[0])} • ${this.formatTime(match.fixture?.date)}
-          </div>
+          <div class="match-league-name" style="font-size:12px;opacity:.6;">${match.league?.name || "Compétition"}</div>
+          <div class="match-modal-teams"><span>${home}</span><span class="match-modal-score">${score}</span><span>${away}</span></div>
+          <div style="font-size:12px;opacity:.6;margin-top:8px;">${this.formatDateLabel(date.split("T")[0])} • ${this.formatTime(date)}</div>
         </div>
-        <div class="match-modal-body" id="match-modal-body">
-          ${isNumericId ? `<div class="loading-spinner">⏳ Chargement des statistiques...</div>` : `<p style="text-align:center;opacity:0.7;">Les statistiques détaillées ne sont pas disponibles pour les matchs de la source de secours.</p>`}
+        <div class="match-modal-body" id="match-modal-body" data-fixture-id="${String(match.fixture?.id)}">
+          <div class="loading-spinner">⏳ Chargement de l'analyse...</div>
         </div>
-      </div>
-    `;
-
+      </div>`;
     document.body.appendChild(overlay);
+    document.getElementById("match-modal-close").addEventListener("click", () => overlay.remove());
+    overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
+    if (numeric) this.loadMatchStatistics(match.fixture.id);
+    else this.loadFallbackTeamAnalysis(match);
+  },
 
-    // Fermeture de la modale
-    const closeBtn = document.getElementById("match-modal-close");
-    closeBtn.addEventListener("click", () => overlay.remove());
-    overlay.addEventListener("click", (e) => {
-      if (e.target === overlay) overlay.remove();
-    });
-
-    // Si l'ID est numérique (API principale), on charge les stats
-    if (isNumericId) {
-      this.loadMatchStatistics(match.fixture.id);
+  async loadFallbackTeamAnalysis(match) {
+    const body = document.getElementById("match-modal-body");
+    if (!body) return;
+    const fixtureId = String(match.fixture?.id ?? "");
+    const home = match.teams?.home?.name;
+    const away = match.teams?.away?.name;
+    const leagueName = String(match.league?.name || "").trim().toLowerCase();
+    const leagues = {
+      "bundesliga":"bundesliga", "premier league":"epl", "ligue 1":"ligue1",
+      "ligue 2":"ligue2", "la liga":"laliga", "serie a":"seriea",
+      "champions league":"ucl", "uefa champions league":"ucl",
+      "europa league":"uel", "uefa europa league":"uel"
+    };
+    const league = leagues[leagueName];
+    if (!home || !away || !league) {
+      body.innerHTML = '<p style="text-align:center;opacity:.7;">Analyse indisponible pour cette compétition.</p>';
+      return;
+    }
+    const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+    })[c]);
+    const show = value => value == null ? "—" : value;
+    const rate = value => value == null ? "—" : `${value} %`;
+    try {
+      const [homeData, awayData] = await Promise.all([
+        window.SPORTPULSE_DATA.getTeamForm(home, home, league),
+        window.SPORTPULSE_DATA.getTeamForm(away, away, league)
+      ]);
+      const current = document.getElementById("match-modal-body");
+      if (!current || current.dataset.fixtureId !== fixtureId) return;
+      const engine = window.SPORTPULSE_ANALYSIS;
+      const predictor = window.SPORTPULSE_PREDICTION;
+      if (!engine || !predictor) throw new Error("Moteurs d'analyse non chargés.");
+      const hs = engine.summarize(homeData, home);
+      const as = engine.summarize(awayData, away);
+      const hf = engine.getFormString(homeData, home);
+      const af = engine.getFormString(awayData, away);
+      const prediction = predictor.predict(hs, as);
+      const panel = (name, stats, form) => `
+        <section style="background:#111922;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:14px;margin:12px 0;">
+          <h4 style="color:#B6F34A;margin:0 0 10px;">${safe(name)}</h4>
+          <p>Matchs analysés : <strong>${stats.matches}</strong></p>
+          <p>Victoires : <strong>${stats.wins}</strong> · Nuls : <strong>${stats.draws}</strong> · Défaites : <strong>${stats.losses}</strong></p>
+          <p>Buts marqués / match : <strong>${show(stats.averageGoalsFor)}</strong></p>
+          <p>Buts encaissés / match : <strong>${show(stats.averageGoalsAgainst)}</strong></p>
+          <p>Clean sheets : <strong>${rate(stats.cleanSheetRate)}</strong></p>
+          <p>Plus de 2,5 buts : <strong>${rate(stats.over25Rate)}</strong></p>
+          <p>Forme récente : <strong>${safe(form || "Indisponible")}</strong></p>
+        </section>`;
+      let predictionHTML = '<h3 style="color:#B6F34A;margin:20px 0 10px;">Analyse prédictive — Poisson</h3>';
+      if (prediction.available) {
+        predictionHTML += `
+          <section style="background:#111922;border:1px solid rgba(182,243,74,.25);border-radius:12px;padding:14px;">
+            <p>${safe(home)} : <strong>${prediction.probabilities.homeWin} %</strong></p>
+            <p>Nul : <strong>${prediction.probabilities.draw} %</strong></p>
+            <p>${safe(away)} : <strong>${prediction.probabilities.awayWin} %</strong></p>
+            <p>Buts attendus : <strong>${prediction.expectedGoals.home} - ${prediction.expectedGoals.away}</strong></p>
+            <p>Plus de 2,5 buts : <strong>${prediction.probabilities.over25} %</strong></p>
+            <p>Moins de 2,5 buts : <strong>${prediction.probabilities.under25} %</strong></p>
+            <p>Les deux équipes marquent : <strong>${prediction.probabilities.bothTeamsScore} %</strong></p>
+            <h4>Scores les plus probables</h4>
+            ${prediction.mostLikelyScores.map(x => `<p>${x.score} : <strong>${x.probability} %</strong></p>`).join("")}
+            <p style="font-size:11px;opacity:.65;">Indice de disponibilité des données : ${prediction.confidence.score}/100 (${safe(prediction.confidence.level)}).</p>
+          </section>`;
+      } else {
+        predictionHTML += `<p style="opacity:.75;">${safe(prediction.reason || "Données insuffisantes.")}</p><p style="font-size:12px;opacity:.65;">Matchs disponibles : ${prediction.homeMatches ?? hs.matches} pour ${safe(home)} et ${prediction.awayMatches ?? as.matches} pour ${safe(away)}.</p>`;
+      }
+      current.innerHTML = `
+        <h3 style="color:#B6F34A;">Forme récente des équipes</h3>
+        ${panel(home, hs, hf)}${panel(away, as, af)}${predictionHTML}
+        <p style="font-size:11px;opacity:.55;margin-top:16px;">Source : API Ninjas. Les statistiques détaillées du match (possession, tirs, corners) ne sont pas disponibles via cette source. Estimations indicatives, sans garantie de résultat.</p>`;
+    } catch (error) {
+      console.error("Erreur analyse de secours :", error);
+      const current = document.getElementById("match-modal-body");
+      if (!current || current.dataset.fixtureId !== fixtureId) return;
+      current.innerHTML = `<p style="color:#fca5a5;text-align:center;">Impossible de récupérer la forme récente des équipes.</p><p style="opacity:.6;text-align:center;font-size:12px;">${safe(error.message || "Erreur inconnue")}</p>`;
     }
   },
 
   async loadMatchStatistics(fixtureId) {
-    const body = document.getElementById("match-modal-body");
-    if (!body) return;
+    const container = document.getElementById("match-statistics");
+    if (!container) return;
 
     try {
-      // On appelle l'API via ton Worker
-      const data = await window.SPORTPULSE_DATA.request(`/football/statistics?fixture=${fixtureId}`);
-      const stats = data.response || [];
+      const stats = await window.SPORTPULSE_DATA.getMatchStatistics(fixtureId);
 
-      if (!stats.length || !stats[0].statistics) {
-        body.innerHTML = `<p style="text-align:center;opacity:0.7;">Aucune statistique détaillée n'est disponible pour ce match.</p>`;
+      if (!stats || !stats.length) {
+        container.innerHTML = `
+          <p class="empty-state">
+            Aucune statistique disponible pour cette rencontre.
+          </p>
+        `;
         return;
       }
 
-      const homeStats = stats[0].statistics;
-      const awayStats = stats[1]?.statistics || [];
-
-      let html = `<h4 style="text-align:center;margin-bottom:16px;color:#B6F34A;">Statistiques du match</h4>`;
-
-      homeStats.forEach((stat, index) => {
-        const awayStat = awayStats[index];
-        if (!awayStat) return;
-
-        html += `
-          <div class="stats-row">
-            <div class="stat-home">${stat.value !== null ? stat.value : "—"}</div>
-            <div class="stat-name">${stat.type}</div>
-            <div class="stat-away">${awayStat.value !== null ? awayStat.value : "—"}</div>
-          </div>
-        `;
-      });
-
-      body.innerHTML = html;
-
+      container.innerHTML = stats.map(item => `
+        <div class="stat-row">
+          <span>${this.escapeHTML(item.type || "Statistique")}</span>
+          <strong>
+            ${this.escapeHTML(String(item.home ?? "-"))}
+            -
+            ${this.escapeHTML(String(item.away ?? "-"))}
+          </strong>
+        </div>
+      `).join("");
     } catch (error) {
-      console.error("Erreur stats:", error);
-      body.innerHTML = `<p style="text-align:center;color:#fca5a5;">Impossible de charger les statistiques.</p>`;
+      console.error("Erreur statistiques :", error);
+      container.innerHTML = `
+        <p class="empty-state">
+          Les statistiques détaillées ne sont pas disponibles.
+        </p>
+      `;
     }
   },
 
-  // ==========================================
-  // STYLES ET GROUPEMENT
-  // ==========================================
+  escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[character]);
+  },
 
-  injectGroupingStyles() {
-    if (document.getElementById("sportpulse-grouping-styles")) return;
+  injectStyles() {
+    if (document.getElementById("sportpulse-match-styles")) return;
+
     const style = document.createElement("style");
-    style.id = "sportpulse-grouping-styles";
+    style.id = "sportpulse-match-styles";
     style.textContent = `
-      .matches-country-group { margin-bottom:14px; border:1px solid rgba(255,255,255,.07); border-radius:12px; overflow:hidden; background:rgba(255,255,255,.015); }
-      .matches-country-heading { display:flex; align-items:center; gap:8px; padding:9px 12px; background:rgba(255,255,255,.035); border-bottom:1px solid rgba(255,255,255,.06); font-weight:700; font-size:13px; }
-      .matches-country-heading .match-country-flag { width:20px; height:14px; object-fit:cover; border-radius:3px; }
-      .matches-country-title { flex:1; }
-      .matches-country-count { font-size:11px; opacity:.6; }
-      .matches-league-group { padding:7px 9px 9px; border-bottom:1px solid rgba(255,255,255,.05); }
-      .matches-league-group:last-child { border-bottom:none; }
-      .matches-league-heading { display:flex; align-items:center; gap:7px; padding:5px 3px 8px; font-size:12px; font-weight:700; opacity:.9; }
-      .matches-league-heading .match-country-flag { width:17px; height:12px; object-fit:cover; border-radius:2px; }
-      .matches-league-count { margin-left:auto; font-size:10px; opacity:.55; }
-      .matches-league-group .dashboard-match-card { position:relative; margin-bottom:7px; padding:10px 11px; border-radius:10px; cursor:pointer; }
-      .matches-league-group .dashboard-match-card:last-child { margin-bottom:0; }
-      .matches-league-group .match-league { margin-bottom:7px; }
-      .matches-league-group .match-league-name { font-size:10px; }
-      .matches-league-group .match-league-info { font-size:9px; }
-      .matches-league-group .dashboard-match-teams { gap:5px; }
-      .matches-league-group .match-team-logo { width:25px; height:25px; }
-      .matches-league-group .match-team-name { font-size:11px; }
-      .matches-league-group .match-score { font-size:14px; }
-      .matches-league-group .match-card-footer { margin-top:7px; padding-top:6px; }
-      .matches-country-tabs { display:flex; align-items:center; gap:7px; overflow-x:auto; padding:5px 1px 12px; margin-bottom:4px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
-      .matches-country-tabs::-webkit-scrollbar { display:none; }
-      .matches-country-tab { flex:0 0 auto; display:flex; align-items:center; gap:6px; min-height:34px; padding:7px 11px; border:1px solid rgba(255,255,255,.1); border-radius:20px; background:#111922; color:inherit; font:inherit; font-size:11px; font-weight:650; white-space:nowrap; cursor:pointer; }
-      .matches-country-tab.active { background:rgba(182,243,74,.13); border-color:#B6F34A; color:#B6F34A; }
-      .matches-country-tab img { width:17px; height:12px; object-fit:cover; border-radius:2px; }
-      .matches-country-tab-count { opacity:.6; font-size:10px; }
-      .match-card-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-      .match-card-footer-left { display:flex; align-items:center; gap:9px; }
-      .match-favorite-button { display:flex; align-items:center; justify-content:center; flex:0 0 32px; width:32px; height:32px; border:1px solid rgba(255,255,255,.1); border-radius:50%; background:rgba(255,255,255,.04); color:#AAB4BD; font-size:20px; line-height:1; cursor:pointer; }
-      .match-favorite-button.active { color:#B6F34A; border-color:rgba(182,243,74,.35); background:rgba(182,243,74,.1); }
-      .matches-custom-filter { position:relative; width:100%; margin:8px 0 12px; }
-      .matches-custom-filter-button { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:42px; padding:9px 12px; border:1px solid rgba(255,255,255,.12); border-radius:10px; background:#111922; color:inherit; font:inherit; text-align:left; cursor:pointer; }
-      .matches-custom-filter-label { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px; }
-      .matches-custom-filter-label img { width:19px; height:13px; object-fit:cover; border-radius:2px; }
-      .matches-custom-filter-panel { display:none; position:absolute; z-index:100; top:calc(100% + 6px); left:0; right:0; max-height:320px; overflow-y:auto; padding:7px; border:1px solid rgba(255,255,255,.12); border-radius:12px; background:#111922; box-shadow:0 12px 30px rgba(0,0,0,.4); }
-      .matches-custom-filter.open .matches-custom-filter-panel { display:block; }
-      .matches-filter-country { display:flex; align-items:center; gap:7px; padding:9px 8px 5px; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; opacity:.55; }
-      .matches-filter-country img { width:17px; height:12px; object-fit:cover; border-radius:2px; }
-      .matches-filter-option { display:flex; align-items:center; gap:8px; width:100%; padding:8px; border:0; border-radius:7px; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
-      .matches-filter-option:hover, .matches-filter-option.active { background:rgba(182,243,74,.12); }
-      .matches-filter-option img { width:19px; height:13px; object-fit:cover; border-radius:2px; }
-      .matches-filter-option span { font-size:12px; }
-      .matches-native-select-hidden { display:none !important; }
-      .matches-search-toolbar { display:flex; flex-direction:column; gap:9px; margin:10px 0; }
-      .matches-search-row { display:flex; gap:8px; width:100%; }
-      .matches-search-input { flex:1; min-width:0; width:100%; padding:11px 12px; border:1px solid rgba(255,255,255,.12); border-radius:10px; background:#111922; color:#fff; font-size:14px; outline:none; }
-      .matches-search-input:focus { border-color:#B6F34A; box-shadow:0 0 0 2px rgba(182,243,74,.12); }
-      .matches-search-reset { flex:0 0 auto; padding:9px 12px; border:1px solid rgba(182,243,74,.3); border-radius:10px; background:rgba(182,243,74,.1); color:#B6F34A; font-weight:700; cursor:pointer; }
-      .matches-search-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:11px; opacity:.7; }
-      .matches-search-summary strong { color:#B6F34A; opacity:1; }
+      .match-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(0,0,0,.82);
+        overflow-y: auto;
+      }
+
+      .match-modal {
+        width: 100%;
+        max-width: 760px;
+        max-height: 92vh;
+        overflow-y: auto;
+        padding: 22px;
+        border: 1px solid rgba(255,255,255,.1);
+        border-radius: 18px;
+        background: #111827;
+        color: #f8fafc;
+      }
+
+      .match-modal-close {
+        float: right;
+        border: 0;
+        background: transparent;
+        color: #fff;
+        font-size: 26px;
+        cursor: pointer;
+      }
+
+      .match-analysis-section {
+        margin-top: 20px;
+        padding: 16px;
+        border-radius: 12px;
+        background: rgba(255,255,255,.04);
+      }
+
+      .match-analysis-section h3 {
+        margin: 0 0 12px;
+        color: #b7f34a;
+      }
+
+      .match-form-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 0;
+        border-bottom: 1px solid rgba(255,255,255,.08);
+      }
+
+      .match-prediction-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+      }
+
+      .match-prediction-item {
+        padding: 12px 8px;
+        border-radius: 10px;
+        background: rgba(183,243,74,.08);
+        text-align: center;
+      }
+
+      .match-prediction-item strong {
+        display: block;
+        margin-top: 5px;
+        color: #b7f34a;
+        font-size: 20px;
+      }
+
+      .match-analysis-error {
+        color: #fca5a5;
+      }
+
+      @media(max-width:600px) {
+        .match-modal {
+          padding: 15px;
+        }
+        .match-prediction-grid {
+          grid-template-columns: 1fr;
+        }
+      }
     `;
+
     document.head.appendChild(style);
   },
 
-  groupFixtures(fixtures) {
-    const countries = new Map();
-    fixtures.forEach((match) => {
-      const country = this.getCountry(match);
-      const leagueKey = this.getLeagueKey(match);
-      if (!countries.has(country)) {
-        countries.set(country, { flag: match.league?.flag || null, leagues: new Map() });
-      }
-      const countryGroup = countries.get(country);
-      if (!countryGroup.flag && match.league?.flag) countryGroup.flag = match.league.flag;
-      if (!countryGroup.leagues.has(leagueKey)) {
-        countryGroup.leagues.set(leagueKey, { id: String(match.league?.id || ""), name: match.league?.name || "Compétition inconnue", flag: match.league?.flag || countryGroup.flag, matches: [] });
-      }
-      countryGroup.leagues.get(leagueKey).matches.push(match);
+  groupMatchesByCountry(matches) {
+    const groups = {};
+
+    (matches || []).forEach(match => {
+      const country =
+        match.league?.country ||
+        match.country ||
+        "Autres compétitions";
+
+      if (!groups[country]) groups[country] = [];
+      groups[country].push(match);
     });
-    return [...countries.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr")).map(([country, data]) => ({
-      country, flag: data.flag, leagues: [...data.leagues.values()].sort((a, b) => a.name.localeCompare(b.name, "fr"))
-    }));
+
+    return groups;
   },
 
-  renderGroupedMatches(container, fixtures) {
-    container.replaceChildren();
-    const groups = this.groupFixtures(fixtures);
-    groups.forEach((countryGroup) => {
-      const countryBlock = document.createElement("section");
-      countryBlock.className = "matches-country-group";
-      const countryHeading = document.createElement("div");
-      countryHeading.className = "matches-country-heading";
-      const countryFlag = this.createFlag(countryGroup.flag);
-      if (countryFlag) countryHeading.appendChild(countryFlag);
-      const countryName = document.createElement("span");
-      countryName.className = "matches-country-title"; countryName.textContent = countryGroup.country;
-      const countryCount = document.createElement("span");
-      countryCount.className = "matches-country-count";
-      const totalMatches = countryGroup.leagues.reduce((total, league) => total + league.matches.length, 0);
-      countryCount.textContent = `${totalMatches} match${totalMatches > 1 ? "s" : ""}`;
-      countryHeading.append(countryName, countryCount);
-      countryBlock.appendChild(countryHeading);
-      countryGroup.leagues.forEach((league) => {
-        const leagueBlock = document.createElement("div");
-        leagueBlock.className = "matches-league-group";
-        const leagueHeading = document.createElement("div");
-        leagueHeading.className = "matches-league-heading";
-        const flag = this.createFlag(league.flag);
-        if (flag) leagueHeading.appendChild(flag);
-        const leagueName = document.createElement("span");
-        leagueName.textContent = league.name;
-        const leagueCount = document.createElement("span");
-        leagueCount.className = "matches-league-count";
-        leagueCount.textContent = `${league.matches.length} match${league.matches.length > 1 ? "s" : ""}`;
-        leagueHeading.append(leagueName, leagueCount);
-        leagueBlock.appendChild(leagueHeading);
-        league.matches.forEach((match) => {
-          leagueBlock.appendChild(this.createCard(match));
-        });
-        countryBlock.appendChild(leagueBlock);
-      });
-      container.appendChild(countryBlock);
-    });
-  },
+  renderCountryGroups(matches) {
+    const groups = this.groupMatchesByCountry(matches);
 
-  // ==========================================
-  // ONGLET PAYS
-  // ==========================================
-
-  ensureCountryTabs() {
-    const container = document.getElementById("matches-page-list");
-    if (!container || !container.parentNode) return null;
-    let tabs = document.getElementById("matches-country-tabs");
-    if (!tabs) {
-      tabs = document.createElement("div");
-      tabs.id = "matches-country-tabs";
-      tabs.className = "matches-country-tabs";
-      tabs.setAttribute("aria-label", "Filtrer par pays");
-      container.parentNode.insertBefore(tabs, container);
-    }
-    return tabs;
-  },
-
-  renderCountryTabs() {
-    const tabs = this.ensureCountryTabs();
-    if (!tabs) return;
-    tabs.replaceChildren();
-    const favoriteMatches = this.getFavoriteFixtures();
-    const groups = this.groupFixtures(this.currentFixtures);
-    const countries = groups.map((group) => ({
-      name: group.country, flag: group.flag, count: group.leagues.reduce((total, league) => total + league.matches.length, 0)
-    }));
-    const definitions = [
-      { id: "all", label: "Tous", count: this.currentFixtures.length },
-      { id: "favorites", label: "★ Favoris", count: favoriteMatches.length },
-      ...countries.map((country) => ({ id: country.name, label: country.name, flag: country.flag, count: country.count }))
-    ];
-    definitions.forEach((item) => {
-      const button = document.createElement("button");
-      button.type = "button"; button.className = "matches-country-tab";
-      button.classList.toggle("active", this.currentCountry === item.id);
-      button.dataset.country = item.id;
-      if (item.flag) { const flag = this.createFlag(item.flag); if (flag) button.appendChild(flag); }
-      const label = document.createElement("span"); label.textContent = item.label; button.appendChild(label);
-      const count = document.createElement("span"); count.className = "matches-country-tab-count"; count.textContent = item.count; button.appendChild(count);
-      button.addEventListener("click", () => {
-        this.currentCountry = item.id;
-        tabs.querySelectorAll(".matches-country-tab").forEach((tab) => { tab.classList.toggle("active", tab === button); });
-        this.renderFilteredMatches();
-      });
-      tabs.appendChild(button);
-    });
-  },
-
-  // ==========================================
-  // RECHERCHE + RÉINITIALISATION
-  // ==========================================
-
-  ensureSearchControls() {
-    const container = document.getElementById("matches-page-list");
-    if (!container || !container.parentNode) return null;
-    let toolbar = document.getElementById("matches-search-controls");
-    if (!toolbar) {
-      toolbar = document.createElement("div");
-      toolbar.id = "matches-search-controls";
-      toolbar.className = "matches-search-toolbar";
-      toolbar.innerHTML = `
-        <div class="matches-search-row">
-          <input type="search" class="matches-search-input" id="matches-team-search" placeholder="Rechercher une équipe ou compétition..." aria-label="Rechercher" autocomplete="off">
-          <button type="button" class="matches-search-reset" id="matches-reset-filters">Réinitialiser</button>
+    return Object.entries(groups).map(([country, games]) => `
+      <section class="country-group">
+        <h3>${this.escapeHTML(country)}</h3>
+        <div class="country-matches">
+          ${games.map(match => this.createCard(match)).join("")}
         </div>
-        <div class="matches-search-summary" id="matches-search-summary"><span>Matchs affichés : <strong>0</strong></span></div>
-      `;
-      const nav = document.getElementById("matches-date-navigation");
-      const tabs = document.getElementById("matches-country-tabs");
-      container.parentNode.insertBefore(toolbar, tabs || container);
-      const searchInput = toolbar.querySelector("#matches-team-search");
-      searchInput.addEventListener("input", () => {
-        this.searchTerm = searchInput.value;
-        this.renderFilteredMatches();
+      </section>
+    `).join("");
+  },
+
+  getFilteredMatches() {
+    let matches = [...(this.currentFixtures || [])];
+
+    if (this.activeStatus && this.activeStatus !== "all") {
+      matches = matches.filter(match => {
+        const status = match.fixture?.status?.short;
+
+        if (this.activeStatus === "live") {
+          return ["1H", "2H", "HT", "ET", "P", "LIVE"].includes(status);
+        }
+
+        if (this.activeStatus === "upcoming") {
+          return ["NS", "TBD"].includes(status);
+        }
+
+        if (this.activeStatus === "finished") {
+          return ["FT", "AET", "PEN"].includes(status);
+        }
+
+        return true;
       });
-      toolbar.querySelector("#matches-reset-filters").addEventListener("click", () => { this.resetFilters(); });
     }
-    return toolbar;
-  },
 
-  initSearchControls() { this.ensureSearchControls(); this.searchInitialized = true; },
-
-  resetFilters() {
-    this.currentFilter = "all"; this.currentLeague = "all"; this.currentCountry = "all"; this.searchTerm = "";
-    const input = document.getElementById("matches-team-search"); if (input) input.value = "";
-    const leagueSelect = document.getElementById("matches-league-select"); if (leagueSelect) leagueSelect.value = "all";
-    const leagueLabel = document.querySelector("#matches-custom-filter .matches-custom-filter-label"); if (leagueLabel) leagueLabel.textContent = "Tous les championnats";
-    const leagueWrapper = document.getElementById("matches-custom-filter"); if (leagueWrapper) leagueWrapper.classList.remove("open");
-    const filters = document.querySelector(".matches-filters");
-    if (filters) { filters.querySelectorAll("[data-match-filter]").forEach((button) => { button.classList.toggle("active", button.dataset.matchFilter === "all"); }); }
-    this.renderCountryTabs(); this.renderFilteredMatches();
-  },
-
-  updateSearchSummary(count, total) {
-    const summary = document.getElementById("matches-search-summary");
-    if (!summary) return;
-    summary.innerHTML = `
-      <span>Matchs affichés : <strong>${count}</strong></span>
-      <span>${total} rencontre${total > 1 ? "s" : ""} disponible${total > 1 ? "s" : ""}</span>
-    `;
-  },
-
-  // ==========================================
-  // FILTRES STATUT ET CHAMPIONNAT
-  // ==========================================
-
-  initFilters() {
-    const filters = document.querySelector(".matches-filters");
-    if (!filters || this.filtersInitialized) return;
-    filters.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-match-filter]");
-      if (!button) return;
-      this.currentFilter = button.dataset.matchFilter;
-      filters.querySelectorAll("[data-match-filter]").forEach((item) => { item.classList.toggle("active", item === button); });
-      this.renderFilteredMatches();
-    });
-    this.filtersInitialized = true;
-  },
-
-  initLeagueFilter() {
-    const select = document.getElementById("matches-league-select");
-    if (!select || this.leagueFilterInitialized) return;
-    this.createCustomLeagueFilter(select);
-    this.leagueFilterInitialized = true;
-  },
-
-  createCustomLeagueFilter(select) {
-    this.injectGroupingStyles();
-    let wrapper = document.getElementById("matches-custom-filter");
-    if (!wrapper) {
-      wrapper = document.createElement("div"); wrapper.id = "matches-custom-filter"; wrapper.className = "matches-custom-filter";
-      select.parentNode.insertBefore(wrapper, select); wrapper.appendChild(select);
+    if (this.selectedLeague && this.selectedLeague !== "all") {
+      matches = matches.filter(match =>
+        String(match.league?.id) === String(this.selectedLeague) ||
+        match.league?.name === this.selectedLeague
+      );
     }
-    select.classList.add("matches-native-select-hidden");
-    wrapper.querySelector(".matches-custom-filter-button")?.remove();
-    wrapper.querySelector(".matches-custom-filter-panel")?.remove();
-    const button = document.createElement("button");
-    button.type = "button"; button.className = "matches-custom-filter-button"; button.setAttribute("aria-expanded", "false");
-    const label = document.createElement("span"); label.className = "matches-custom-filter-label"; label.textContent = "Tous les championnats";
-    const arrow = document.createElement("span"); arrow.textContent = "⌄";
-    button.append(label, arrow);
-    const panel = document.createElement("div"); panel.className = "matches-custom-filter-panel";
-    wrapper.append(button, panel);
-    button.addEventListener("click", () => {
-      const isOpen = wrapper.classList.toggle("open");
-      button.setAttribute("aria-expanded", String(isOpen));
-    });
-    panel.addEventListener("click", (event) => {
-      const option = event.target.closest("[data-league-value]"); if (!option) return;
-      this.currentLeague = option.dataset.leagueValue; select.value = this.currentLeague;
-      wrapper.classList.remove("open"); button.setAttribute("aria-expanded", "false");
-      this.updateCustomLeagueLabel(); this.renderFilteredMatches();
-    });
-    document.addEventListener("click", (event) => {
-      if (!wrapper.contains(event.target)) { wrapper.classList.remove("open"); button.setAttribute("aria-expanded", "false"); }
-    });
-    this.updateCustomLeagueLabel();
-  },
 
-  updateCustomLeagueLabel() {
-    const wrapper = document.getElementById("matches-custom-filter"); if (!wrapper) return;
-    const button = wrapper.querySelector(".matches-custom-filter-label");
-    const select = document.getElementById("matches-league-select");
-    if (!button || !select) return;
-    button.replaceChildren();
-    const selected = select.options[select.selectedIndex];
-    if (this.currentLeague === "all" || !selected) { button.textContent = "Tous les championnats"; return; }
-    const flag = this.createFlag(selected.dataset.flag); if (flag) button.appendChild(flag);
-    const name = document.createElement("span"); name.textContent = selected.textContent; button.appendChild(name);
-  },
+    if (this.searchQuery) {
+      const query = this.searchQuery.toLowerCase();
 
-  populateLeagueFilter() {
-    const select = document.getElementById("matches-league-select"); if (!select) return;
-    const groups = this.groupFixtures(this.currentFixtures);
-    select.replaceChildren();
-    const allOption = document.createElement("option"); allOption.value = "all"; allOption.textContent = "Tous les championnats"; select.appendChild(allOption);
-    groups.forEach((countryGroup) => {
-      countryGroup.leagues.forEach((league) => {
-        if (!league.id) return;
-        const option = document.createElement("option"); option.value = league.id; option.textContent = `${countryGroup.country} — ${league.name}`; option.dataset.flag = league.flag || ""; select.appendChild(option);
+      matches = matches.filter(match => {
+        const home = match.teams?.home?.name || "";
+        const away = match.teams?.away?.name || "";
+        const league = match.league?.name || "";
+
+        return `${home} ${away} ${league}`
+          .toLowerCase()
+          .includes(query);
       });
-    });
-    this.currentLeague = "all"; select.value = "all"; this.initLeagueFilter();
-    const panel = document.querySelector("#matches-custom-filter .matches-custom-filter-panel"); if (!panel) return;
-    panel.replaceChildren();
-    const allButton = document.createElement("button"); allButton.type = "button"; allButton.className = "matches-filter-option active"; allButton.dataset.leagueValue = "all"; allButton.textContent = "Tous les championnats"; panel.appendChild(allButton);
-    groups.forEach((countryGroup) => {
-      const countryLabel = document.createElement("div"); countryLabel.className = "matches-filter-country";
-      const flag = this.createFlag(countryGroup.flag); if (flag) countryLabel.appendChild(flag);
-      const countryName = document.createElement("span"); countryName.textContent = countryGroup.country; countryLabel.appendChild(countryName); panel.appendChild(countryLabel);
-      countryGroup.leagues.forEach((league) => {
-        if (!league.id) return;
-        const option = document.createElement("button"); option.type = "button"; option.className = "matches-filter-option"; option.dataset.leagueValue = league.id;
-        const leagueFlag = this.createFlag(league.flag); if (leagueFlag) option.appendChild(leagueFlag);
-        const name = document.createElement("span"); name.textContent = league.name; option.appendChild(name); panel.appendChild(option);
-      });
-    });
-    this.updateCustomLeagueLabel();
-  },
+    }
 
-  updateCounters() {
-    const total = document.getElementById("matches-total"); const live = document.getElementById("matches-live"); const finished = document.getElementById("matches-finished");
-    const liveCount = this.currentFixtures.filter((match) => this.getStatus(match.fixture?.status?.short).type === "live").length;
-    const finishedCount = this.currentFixtures.filter((match) => this.getStatus(match.fixture?.status?.short).type === "finished").length;
-    if (total) total.textContent = this.currentFixtures.length;
-    if (live) live.textContent = liveCount;
-    if (finished) finished.textContent = finishedCount;
+    return matches;
   },
 
   renderFilteredMatches() {
-    const container = document.getElementById("matches-page-list"); if (!container) return;
-    const sourceFixtures = this.currentCountry === "favorites" ? this.getFavoriteFixtures() : this.currentFixtures;
-    const search = (this.searchTerm || "").trim().toLowerCase();
-    const filtered = sourceFixtures.filter((match) => {
-      const status = this.getStatus(match.fixture?.status?.short).type;
-      const statusMatches = this.currentFilter === "all" || status === this.currentFilter;
-      const leagueMatches = this.currentLeague === "all" || String(match.league?.id) === this.currentLeague;
-      const countryMatches = this.currentCountry === "all" || this.currentCountry === "favorites" || this.getCountry(match) === this.currentCountry;
-      const homeName = (match.teams?.home?.name || "").toLowerCase(); const awayName = (match.teams?.away?.name || "").toLowerCase(); const leagueName = (match.league?.name || "").toLowerCase(); const countryName = (match.league?.country || "").toLowerCase();
-      const searchMatches = !search || homeName.includes(search) || awayName.includes(search) || leagueName.includes(search) || countryName.includes(search);
-      return statusMatches && leagueMatches && countryMatches && searchMatches;
-    });
-    this.updateSearchSummary(filtered.length, sourceFixtures.length);
-    container.replaceChildren();
-    if (filtered.length === 0) {
-      const empty = document.createElement("div"); empty.className = "dashboard-empty";
-      empty.textContent = this.currentCountry === "favorites" ? "Aucun match dans tes favoris." : "Aucune rencontre ne correspond à ces filtres.";
-      container.appendChild(empty); return;
+    const container = document.getElementById("matches-list");
+    if (!container) return;
+
+    const matches = this.getFilteredMatches();
+
+    if (!matches.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <p>Aucun match ne correspond à ces filtres.</p>
+        </div>
+      `;
+      return;
     }
-    this.renderGroupedMatches(container, filtered);
+
+    container.innerHTML = this.renderCountryGroups(matches);
   },
 
-  async loadToday(containerId = "dashboard-matches") {
-    const container = document.getElementById(containerId); if (!container) return;
-    this.loadFavorites();
-    const isMatchesPage = containerId === "matches-page-list";
-    const selectedDate = isMatchesPage ? (this.selectedDate || this.getToday()) : this.getToday();
-    if (isMatchesPage) {
-      this.selectedDate = selectedDate; this.injectGroupingStyles(); this.ensureDateNavigation(); this.ensureSearchControls();
+  async loadToday() {
+    const container = document.getElementById("matches-list");
+
+    if (container) {
+      container.innerHTML = `
+        <div class="loading-state">
+          <p>Chargement des matchs...</p>
+        </div>
+      `;
     }
-    container.textContent = "Chargement des rencontres...";
+
     try {
-      const data = await window.SPORTPULSE_DATA.getFixtures(selectedDate);
-      if (data.errors && Object.keys(data.errors).length > 0) throw new Error(JSON.stringify(data.errors));
-      const fixtures = data.response || [];
-      if (containerId === "matches-page-list") {
-        this.currentFixtures = fixtures; this.injectGroupingStyles(); this.ensureSearchControls(); this.initSearchControls(); this.initFilters(); this.populateLeagueFilter(); this.updateCounters(); this.renderCountryTabs(); this.renderDateNavigation();
-        const filters = document.querySelector(".matches-filters");
-        if (filters) { filters.querySelectorAll("[data-match-filter]").forEach((button) => { button.classList.toggle("active", button.dataset.matchFilter === "all"); }); }
-        this.renderFilteredMatches(); return;
-      }
-      container.replaceChildren();
-      if (fixtures.length === 0) { container.textContent = "Aucun match programmé aujourd'hui."; return; }
-      this.renderGroupedMatches(container, fixtures);
+      const today = this.selectedDate ||
+        new Date().toISOString().slice(0, 10);
+
+      const data = await window.SPORTPULSE_DATA.getFixtures(today);
+
+      this.currentFixtures = Array.isArray(data)
+        ? data
+        : (data?.response || []);
+
+      this.renderFilteredMatches();
     } catch (error) {
-      console.error("SPORTPULSE MATCHES:", error);
-      container.textContent = "Impossible de charger les matchs. Réessayez plus tard.";
+      console.error("Chargement des matchs impossible :", error);
+
+      if (container) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <p>Impossible de charger les matchs.</p>
+            <button type="button" id="matches-retry">
+              Réessayer
+            </button>
+          </div>
+        `;
+
+        document.getElementById("matches-retry")
+          ?.addEventListener("click", () => this.loadToday());
+      }
     }
+  },
+
+  bindEvents() {
+    document.getElementById("matches-refresh")
+      ?.addEventListener("click", () => this.loadToday());
+
+    document.getElementById("matches-search")
+      ?.addEventListener("input", event => {
+        this.searchQuery = event.target.value || "";
+        this.renderFilteredMatches();
+      });
+
+    document.querySelectorAll("[data-match-status]")
+      .forEach(button => {
+        button.addEventListener("click", () => {
+          this.activeStatus = button.dataset.matchStatus;
+          this.renderFilteredMatches();
+        });
+      });
+
+    document.getElementById("matches-previous-day")
+      ?.addEventListener("click", () => this.changeDate(-1));
+
+    document.getElementById("matches-next-day")
+      ?.addEventListener("click", () => this.changeDate(1));
+  },
+
+  changeDate(offset) {
+    const current = new Date(
+      `${this.selectedDate || new Date().toISOString().slice(0, 10)}T12:00:00`
+    );
+
+    current.setDate(current.getDate() + offset);
+    this.selectedDate = current.toISOString().slice(0, 10);
+
+    this.loadToday();
   },
 
   render() {
+    this.injectStyles();
+
     return `
-      <div class="matches-page">
-        <header class="matches-page-header">
-          <div><h2>Live & Matchs</h2><p class="matches-page-subtitle">Calendrier, scores et analyses.</p></div>
+      <section class="matches-page">
+        <header class="page-header">
+          <div>
+            <h1>Matchs</h1>
+            <p>Calendrier et résultats des rencontres</p>
+          </div>
+
+          <button type="button" id="matches-refresh">
+            Actualiser
+          </button>
         </header>
-        <section class="matches-counters">
-          <div class="matches-counter"><span class="matches-counter-label">TOTAL</span><strong id="matches-total">0</strong></div>
-          <div class="matches-counter"><span class="matches-counter-label">EN DIRECT</span><strong id="matches-live">0</strong></div>
-          <div class="matches-counter"><span class="matches-counter-label">TERMINÉS</span><strong id="matches-finished">0</strong></div>
-        </section>
-        <div class="matches-filters" role="tablist" aria-label="Filtrer par statut">
-          <button type="button" class="matches-filter active" data-match-filter="all">Tous</button>
-          <button type="button" class="matches-filter" data-match-filter="live">En direct</button>
-          <button type="button" class="matches-filter" data-match-filter="finished">Terminés</button>
-          <button type="button" class="matches-filter" data-match-filter="upcoming">À venir</button>
+
+        <div class="matches-toolbar">
+          <button type="button" id="matches-previous-day">
+            ← Jour précédent
+          </button>
+
+          <strong id="matches-selected-date">
+            ${this.escapeHTML(this.selectedDate || new Date().toISOString().slice(0, 10))}
+          </strong>
+
+          <button type="button" id="matches-next-day">
+            Jour suivant →
+          </button>
         </div>
-        <select id="matches-league-select" aria-label="Filtrer par championnat"><option value="all">Tous les championnats</option></select>
-        <div id="matches-page-list" class="matches-page-list"></div>
-      </div>
+
+        <input
+          id="matches-search"
+          type="search"
+          placeholder="Rechercher une équipe ou une compétition"
+        >
+
+        <div class="matches-status-filters">
+          <button type="button" data-match-status="all">Tous</button>
+          <button type="button" data-match-status="live">En direct</button>
+          <button type="button" data-match-status="upcoming">À venir</button>
+          <button type="button" data-match-status="finished">Terminés</button>
+        </div>
+
+        <div id="matches-list">
+          <div class="loading-state">Chargement des matchs...</div>
+        </div>
+      </section>
     `;
   },
 
   onEnter() {
-    if (!Array.isArray(this.currentFixtures) || this.currentFixtures.length === 0) {
-      this.loadToday("matches-page-list");
-    }
+    this.injectStyles();
+    this.bindEvents();
+    this.loadToday();
   }
 };
 
