@@ -654,7 +654,48 @@ const Matches = {
       `;
     }
   },
+      const h2hHTML = `
+        <h3 style="color:#B6F34A;margin:22px 0 12px;">
+          Confrontations directes
+        </h3>
 
+        <section style="
+          background:#111922;
+          border:1px solid rgba(255,255,255,.08);
+          border-radius:12px;
+          padding:14px;
+        ">
+          ${
+            h2hMatches.length
+              ? h2hMatches.slice(0, 5).map(item => {
+                  const h = item.teams?.home?.name || "Équipe domicile";
+                  const a = item.teams?.away?.name || "Équipe extérieure";
+                  const gh = item.goals?.home ?? "-";
+                  const ga = item.goals?.away ?? "-";
+                  const d = item.fixture?.date
+                    ? new Date(item.fixture.date).toLocaleDateString("fr-FR")
+                    : "";
+
+                  return `
+                    <div style="
+                      display:flex;
+                      justify-content:space-between;
+                      gap:10px;
+                      padding:10px 0;
+                      border-bottom:1px solid rgba(255,255,255,.07);
+                    ">
+                      <span>${safe(h)} – ${safe(a)}</span>
+                      <strong>${safe(String(gh))} - ${safe(String(ga))}</strong>
+                      <small style="opacity:.6;">${safe(d)}</small>
+                    </div>
+                  `;
+                }).join("")
+              : `<p style="opacity:.65;">
+                   Aucune confrontation directe récente disponible.
+                 </p>`
+          }
+        </section>
+      `;
   async loadMatchStatistics(fixtureId) {
     const container = document.getElementById("match-statistics");
     if (!container) return;
