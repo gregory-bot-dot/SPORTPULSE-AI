@@ -1,192 +1,354 @@
+
 /* ==========================================
    SPORTPULSE AI — APP ORCHESTRATOR
-   Aligné sur SPORTPULSE_ROUTER (window.SPORTPULSE_ROUTER)
+   Version corrigée : navigation + affichage
 ========================================== */
 
 (function () {
-  'use strict';
+  "use strict";
 
-  // -------------------- SHELL --------------------
-  // Construit le squelette : sidebar + header + main (avec toutes les vues data-view)
+  // ==========================================
+  // STRUCTURE PRINCIPALE
+  // ==========================================
+
   function renderShell() {
-    const root = document.getElementById('app');
-    if (!root) throw new Error('#app introuvable dans le DOM');
+    const root = document.getElementById("app");
+
+    if (!root) {
+      throw new Error("Conteneur #app introuvable.");
+    }
 
     const routes = window.SPORTPULSE_ROUTES || [];
-    const views = routes
-      .map(route => `<div data-view="${route.id}" ${route.id === 'dashboard' ? '' : 'hidden'}></div>`)
-      .join('');
+
+    const views = routes.map(route => `
+      <section
+        class="page-section"
+        data-view="${route.id}"
+        ${route.id === "dashboard" ? "" : "hidden"}
+      ></section>
+    `).join("");
 
     root.innerHTML = `
       <div class="app-layout">
-        <aside class="sidebar" id="sidebar"></aside>
 
-        <header class="app-header">
-          <button class="btn-icon mobile-only" id="open-menu" aria-label="Ouvrir le menu">
-            <span>☰</span>
-          </button>
-          <h1 class="app-title" id="page-title">Dashboard</h1>
-          <div class="header-actions">
-            <span class="badge badge-success" id="app-status">En ligne</span>
-          </div>
-        </header>
+        <div id="app-sidebar"></div>
 
-        <main class="app-main" id="main-content">
-          ${views}
-        </main>
+        <div class="main-area">
 
-        <nav class="mobile-nav-main" id="mobile-nav"></nav>
+          <header class="main-header">
+            <div>
+              <span class="header-label">SPORTPULSE AI</span>
+              <h1 class="app-title" id="page-title">Dashboard</h1>
+            </div>
+
+            <div class="header-actions">
+              <div class="engine-status">
+                <span class="status-dot"></span>
+                <span id="app-status">Système initialisé</span>
+              </div>
+            </div>
+          </header>
+
+          <main class="main-content" id="main-content">
+            ${views}
+          </main>
+
+        </div>
+
+        <div id="app-bottom-nav"></div>
+
       </div>
     `;
   }
 
-  // -------------------- PAGES --------------------
-  // Injecte le rendu HTML de chaque page dans sa vue data-view.
-  // Chaque module est optionnel : si absent, on affiche un placeholder.
+  // ==========================================
+  // AFFICHAGE DES PAGES
+  // ==========================================
+
   function renderPages() {
     const pages = [
-      { view: 'dashboard', module: window.SPORTPULSE_DASHBOARD, method: 'render' },
-      { view: 'matches',   module: window.SPORTPULSE_MATCHES,   method: 'render' },
-      { view: 'analysis',  module: window.SPORTPULSE_ANALYSIS_PAGE, method: 'render' },
-      { view: 'odds',      module: window.SPORTPULSE_ODDS,      method: 'render' },
-      { view: 'scanner',   module: window.SPORTPULSE_SCANNER,   method: 'render' },
-      { view: 'players',   module: window.SPORTPULSE_PLAYERS,   method: 'render' },
-      { view: 'performance', module: window.SPORTPULSE_PERFORMANCE, method: 'render' },
-      { view: 'ai-lab',    module: window.SPORTPULSE_AI_LAB,    method: 'render' }
+      {
+        view: "dashboard",
+        module: window.SPORTPULSE_DASHBOARD
+      },
+      {
+        view: "matches",
+        module: window.SPORTPULSE_MATCHES
+      },
+      {
+        view: "analysis",
+        module: window.SPORTPULSE_ANALYSIS_PAGE
+      },
+      {
+        view: "odds",
+        module: window.SPORTPULSE_ODDS
+      },
+      {
+        view: "scanner",
+        module: window.SPORTPULSE_SCANNER
+      },
+      {
+        view: "players",
+        module: window.SPORTPULSE_PLAYERS
+      },
+      {
+        view: "performance",
+        module: window.SPORTPULSE_PERFORMANCE
+      },
+      {
+        view: "ai-lab",
+        module: window.SPORTPULSE_AI_LAB
+      }
     ];
 
-    for (const page of pages) {
-      const el = document.querySelector(`[data-view="${page.view}"]`);
-      if (!el) continue;
+    pages.forEach(page => {
+      const element = document.querySelector(
+        `[data-view="${page.view}"]`
+      );
 
-      if (page.module && typeof page.module[page.method] === 'function') {
+      if (!element) return;
+
+      if (
+        page.module &&
+        typeof page.module.render === "function"
+      ) {
         try {
-          el.innerHTML = page.module[page.method]();
-        } catch (err) {
-          console.error(`[app] Échec du rendu de la page "${page.view}"`, err);
-          el.innerHTML = `<div class="dashboard-empty"><strong>Erreur de rendu</strong><p>${err?.message || 'Erreur inconnue.'}</p></div>`;
+          element.innerHTML = page.module.render();
+        } catch (error) {
+          console.error(
+            `[SPORTPULSE] Erreur de rendu : ${page.view}`,
+            error
+          );
+
+          element.innerHTML = `
+            <div class="dashboard-empty">
+              <strong>Erreur d'affichage</strong>
+              <p>${error.message || "Erreur inconnue."}</p>
+            </div>
+          `;
         }
       } else {
-        el.innerHTML = `
+        element.innerHTML = `
           <div class="dashboard-empty">
-            <strong>Module « ${page.view} » en préparation</strong>
-            <p>Cette section sera disponible dans une prochaine phase.</p>
+            <strong>Module en préparation</strong>
+            <p>
+              Cette section sera disponible
+              dans une prochaine version.
+            </p>
           </div>
         `;
-      }
-    }
-  }
-
-  // -------------------- SIDEBAR --------------------
-  function initSidebar() {
-    const sidebar =
-      window.SPORTPULSE_SIDEBAR ||
-      window.SPORTPULSE?.sidebar ||
-      null;
-
-    if (!sidebar) {
-      console.warn('[app] Sidebar introuvable — vérifie window.SPORTPULSE_SIDEBAR dans sidebar.js');
-      return;
-    }
-
-    if (typeof sidebar.render === 'function') {
-      try {
-        sidebar.render();
-      } catch (err) {
-        console.error('[app] Sidebar.render a échoué', err);
-      }
-    }
-
-    if (typeof sidebar.bindMobileMenu === 'function') {
-      try {
-        sidebar.bindMobileMenu();
-      } catch (err) {
-        console.error('[app] Sidebar.bindMobileMenu a échoué', err);
-      }
-    }
-  }
-
-  // -------------------- ROUTER --------------------
-  function initRouter() {
-    const router = window.SPORTPULSE_ROUTER;
-
-    if (!router) {
-      console.warn('[app] SPORTPULSE_ROUTER introuvable — vérifie que js/router.js est chargé AVANT js/app.js');
-      return;
-    }
-
-    if (typeof router.init === 'function') {
-      router.init(); // init() appelle déjà navigate(currentPage) en interne
-    } else if (typeof router.navigate === 'function') {
-      router.navigate(router.currentPage || 'dashboard');
-    }
-  }
-
-  // -------------------- TITRE DE PAGE --------------------
-  function updatePageTitle(pageId) {
-    const titleEl = document.getElementById('page-title');
-    if (!titleEl) return;
-
-    const routes = window.SPORTPULSE_ROUTES || [];
-    const route = routes.find(r => r.id === pageId);
-    titleEl.textContent = route?.label || 'SPORTPULSE AI';
-  }
-
-  // -------------------- ÉVÉNEMENTS DE NAVIGATION --------------------
-  function bindNavigationEvents() {
-    document.addEventListener('sportpulse:navigate', (event) => {
-      const page = event.detail?.page;
-      if (!page) return;
-
-      updatePageTitle(page);
-
-      // Scroll en haut à chaque changement de page
-      const main = document.getElementById('main-content');
-      if (main) main.scrollTop = 0;
-
-      // Hook optionnel : si une page expose onEnter(), on l'appelle
-      const pageModules = {
-        dashboard: window.SPORTPULSE_DASHBOARD,
-        matches: window.SPORTPULSE_MATCHES,
-        analysis: window.SPORTPULSE_ANALYSIS_PAGE
-      };
-      const mod = pageModules[page];
-      if (mod && typeof mod.onEnter === 'function') {
-        try { mod.onEnter(); } catch (err) { console.error(`[app] onEnter("${page}") a échoué`, err); }
       }
     });
   }
 
-  // -------------------- BOOTSTRAP --------------------
-  function init() {
-    renderShell();
-    renderPages();
-    initSidebar();
-    initRouter(); // init() du router déclenche déjà sportpulse:navigate
-    bindNavigationEvents();
+  // ==========================================
+  // NAVIGATION LATÉRALE ET MOBILE
+  // ==========================================
 
-    console.info('[SPORTPULSE] Application initialisée.');
+  function initSidebar() {
+    const sidebar = window.SPORTPULSE_SIDEBAR;
+
+    if (!sidebar) {
+      console.error(
+        "[SPORTPULSE] Module sidebar introuvable."
+      );
+      return;
+    }
+
+    if (typeof sidebar.init === "function") {
+      sidebar.init();
+    } else {
+      console.error(
+        "[SPORTPULSE] La méthode sidebar.init() est absente."
+      );
+    }
   }
 
-  // -------------------- POINT D'ENTRÉE PROTÉGÉ --------------------
-  document.addEventListener('DOMContentLoaded', () => {
+  // ==========================================
+  // TITRE DE PAGE
+  // ==========================================
+
+  function updatePageTitle(pageId) {
+    const title = document.getElementById("page-title");
+
+    if (!title) return;
+
+    const routes = window.SPORTPULSE_ROUTES || [];
+
+    const route = routes.find(item => item.id === pageId);
+
+    title.textContent = route
+      ? route.label
+      : "SPORTPULSE AI";
+  }
+
+  // ==========================================
+  // MODULES DES PAGES
+  // ==========================================
+
+  function getPageModule(pageId) {
+    const modules = {
+      dashboard: window.SPORTPULSE_DASHBOARD,
+      matches: window.SPORTPULSE_MATCHES,
+      analysis: window.SPORTPULSE_ANALYSIS_PAGE,
+      odds: window.SPORTPULSE_ODDS,
+      scanner: window.SPORTPULSE_SCANNER,
+      players: window.SPORTPULSE_PLAYERS,
+      performance: window.SPORTPULSE_PERFORMANCE,
+      "ai-lab": window.SPORTPULSE_AI_LAB
+    };
+
+    return modules[pageId] || null;
+  }
+
+  // ==========================================
+  // ÉVÉNEMENTS DE NAVIGATION
+  // ==========================================
+
+  function bindNavigationEvents() {
+
+    // Le routeur utilise window.dispatchEvent().
+    // On écoute donc également sur window.
+
+    window.addEventListener(
+      "sportpulse:navigate",
+      event => {
+        const page = event.detail?.page;
+
+        if (!page) return;
+
+        updatePageTitle(page);
+
+        const main = document.getElementById("main-content");
+
+        if (main) {
+          main.scrollTop = 0;
+        }
+
+        const module = getPageModule(page);
+
+        if (
+          module &&
+          typeof module.onEnter === "function"
+        ) {
+          try {
+            module.onEnter();
+          } catch (error) {
+            console.error(
+              `[SPORTPULSE] Erreur onEnter(${page})`,
+              error
+            );
+          }
+        }
+
+        console.info(
+          `[SPORTPULSE] Page affichée : ${page}`
+        );
+      }
+    );
+  }
+
+  // ==========================================
+  // ROUTEUR
+  // ==========================================
+
+  function initRouter() {
+    const router = window.SPORTPULSE_ROUTER;
+
+    if (!router) {
+      console.error(
+        "[SPORTPULSE] Routeur introuvable."
+      );
+      return;
+    }
+
+    if (typeof router.init === "function") {
+      router.init();
+    } else if (typeof router.navigate === "function") {
+      router.navigate("dashboard");
+    }
+  }
+
+  // ==========================================
+  // INITIALISATION
+  // ==========================================
+
+  function init() {
+    console.info(
+      "[SPORTPULSE] Démarrage de l'application..."
+    );
+
+    // 1. Construire la structure
+    renderShell();
+
+    // 2. Afficher les pages
+    renderPages();
+
+    // 3. Monter la navigation
+    initSidebar();
+
+    // 4. Écouter les changements de page
+    // AVANT le démarrage du routeur
+    bindNavigationEvents();
+
+    // 5. Démarrer le routeur
+    initRouter();
+
+    console.info(
+      "[SPORTPULSE] Application initialisée."
+    );
+  }
+
+  // ==========================================
+  // DÉMARRAGE SÉCURISÉ
+  // ==========================================
+
+  function startApplication() {
     try {
       init();
-    } catch (err) {
-      console.error('[SPORTPULSE] Échec de l\'initialisation :', err);
+    } catch (error) {
+      console.error(
+        "[SPORTPULSE] Erreur au démarrage :",
+        error
+      );
 
-      const root = document.getElementById('app');
+      const root = document.getElementById("app");
+
       if (root) {
         root.innerHTML = `
-          <div style="padding:2rem;font-family:system-ui,sans-serif;color:#fca5a5;background:#0b1220;min-height:100vh;">
-            <h1 style="margin:0 0 .5rem;">SPORTPULSE AI</h1>
-            <p style="margin:0 0 1rem;color:#e5e7eb;">
-              Une erreur est survenue au démarrage. Ouvre la console développeur pour plus de détails.
+          <div style="
+            padding:25px;
+            color:#fca5a5;
+            background:#0b1220;
+            min-height:100vh;
+            font-family:system-ui;
+          ">
+            <h1>SPORTPULSE AI</h1>
+
+            <p>
+              Une erreur est survenue pendant
+              l'initialisation de l'application.
             </p>
-            <pre style="font-size:12px;opacity:.7;white-space:pre-wrap;">${err?.message || err}</pre>
+
+            <pre style="
+              white-space:pre-wrap;
+              font-size:12px;
+              color:#fff;
+            ">${error.message || error}</pre>
           </div>
         `;
       }
     }
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      startApplication,
+      { once: true }
+    );
+  } else {
+    startApplication();
+  }
+
 })();
