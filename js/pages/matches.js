@@ -871,12 +871,7 @@ getFilteredMatches() {
   return matches;
 },
 
-    if (this.selectedLeague && this.selectedLeague !== "all") {
-      matches = matches.filter(match =>
-        String(match.league?.id) === String(this.selectedLeague) ||
-        match.league?.name === this.selectedLeague
-      );
-    }
+    
 
     if (this.searchQuery) {
       const query = this.searchQuery.toLowerCase();
