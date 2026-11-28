@@ -871,25 +871,6 @@ getFilteredMatches() {
   return matches;
 },
 
-    
-
-    if (this.searchQuery) {
-      const query = this.searchQuery.toLowerCase();
-
-      matches = matches.filter(match => {
-        const home = match.teams?.home?.name || "";
-        const away = match.teams?.away?.name || "";
-        const league = match.league?.name || "";
-
-        return `${home} ${away} ${league}`
-          .toLowerCase()
-          .includes(query);
-      });
-    }
-
-    return matches;
-  },
-
   
 renderFilteredMatches() {
   const container = document.getElementById("matches-list");
