@@ -761,7 +761,55 @@ const Matches = {
       .match-analysis-error {
         color: #fca5a5;
       }
+/* SPORTPULSE — BARRE DE RECHERCHE MATCHS */
+.matches-search-container {
+  display: block !important;
+  width: 100% !important;
+  margin: 15px 0 10px !important;
+}
 
+#matches-search {
+  display: block !important;
+  width: 100% !important;
+  min-height: 48px !important;
+  padding: 14px 16px !important;
+  background: #111922 !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(182,243,74,0.35) !important;
+  border-radius: 12px !important;
+  font-size: 16px !important;
+  box-sizing: border-box !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+#matches-search::placeholder {
+  color: #9ca3af !important;
+}
+
+/* FILTRES */
+.matches-status-filters {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  margin: 10px 0 15px !important;
+}
+
+.matches-status-filters button {
+  flex: 1 1 auto !important;
+  min-height: 40px !important;
+  padding: 10px !important;
+  border-radius: 10px !important;
+}
+
+/* DATE */
+.matches-toolbar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin-bottom: 16px !important;
+}
       @media(max-width:600px) {
         .match-modal {
           padding: 15px;
