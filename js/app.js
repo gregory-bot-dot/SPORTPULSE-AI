@@ -573,8 +573,9 @@ const App = {
     `;
   },
 
+  
   // ==========================================
-  // CENTRE D'ANALYSE
+  // CENTRE D'ANALYSE + PRÉDICTIONS
   // ==========================================
 
   renderAnalysisCentre() {
@@ -627,12 +628,118 @@ const App = {
       </div>
     `;
 
+    // MOTEUR PRÉDICTIF
+    let predictionHTML = "";
+
+    if (window.SPORTPULSE_PREDICTION) {
+      const prediction = window.SPORTPULSE_PREDICTION.predict(
+        homeStats,
+        awayStats
+      );
+
+      if (prediction.available) {
+        const p = prediction.probabilities;
+        const confidence = prediction.confidence;
+
+        const probability = value =>
+          `${Number(value).toFixed(1)} %`;
+
+        const scoreRows = prediction.mostLikelyScores
+          .map(item => `
+            <div class="match-analysis-row">
+              <strong>${item.score}</strong>
+              <span>Score probable</span>
+              <strong>${probability(item.probability)}</strong>
+            </div>
+          `).join("");
+
+        predictionHTML = `
+          <div class="match-analysis-table" style="margin-top:24px">
+            <h3>PRÉDICTIONS SPORTPULSE AI</h3>
+
+            <p class="dashboard-subtitle">
+              Modèle statistique Poisson • Version ${prediction.version}
+            </p>
+
+            <h4>Probabilités du résultat</h4>
+
+            ${metric(
+              "Victoire " + this.escapeHTML(home.name || "Domicile"),
+              probability(p.homeWin),
+              ""
+            )}
+
+            ${metric(
+              "Match nul",
+              probability(p.draw),
+              ""
+            )}
+
+            ${metric(
+              "Victoire " + this.escapeHTML(away.name || "Extérieur"),
+              probability(p.awayWin),
+              ""
+            )}
+
+            <h4 style="margin-top:20px">Buts attendus (xG estimés)</h4>
+
+            ${metric(
+              "Buts attendus",
+              prediction.expectedGoals.home,
+              prediction.expectedGoals.away
+            )}
+
+            <h4 style="margin-top:20px">Marchés de buts statistiques</h4>
+
+            ${metric("Plus de 2,5 buts", probability(p.over25), "")}
+            ${metric("Moins de 2,5 buts", probability(p.under25), "")}
+            ${metric("Les deux équipes marquent", probability(p.bothTeamsScore), "")}
+
+            <h4 style="margin-top:20px">Top 5 des scores probables</h4>
+
+            ${scoreRows}
+
+            <h4 style="margin-top:20px">Qualité des données</h4>
+
+            <div class="match-analysis-row">
+              <span>Indice de disponibilité</span>
+              <strong>${confidence.score}/100</strong>
+              <strong>${this.escapeHTML(confidence.level)}</strong>
+            </div>
+
+            <p class="dashboard-subtitle">
+              ${this.escapeHTML(confidence.message)}
+            </p>
+
+            <p class="dashboard-subtitle">
+              ${this.escapeHTML(prediction.warning)}
+            </p>
+          </div>
+        `;
+      } else {
+        predictionHTML = `
+          <div class="dashboard-empty" style="margin-top:20px">
+            <h3>PRÉDICTION NON DISPONIBLE</h3>
+            <p>${this.escapeHTML(prediction.reason)}</p>
+          </div>
+        `;
+      }
+    } else {
+      predictionHTML = `
+        <div class="dashboard-empty">
+          Le moteur prédictif n'est pas chargé.
+        </div>
+      `;
+    }
+
+    // AFFICHAGE GLOBAL
     container.innerHTML = `
       <div class="match-analysis-grid">
         <div class="match-analysis-team">
           <h4>${this.escapeHTML(home.name || "Domicile")}</h4>
           <span>${homeStats.sampleLabel}</span>
         </div>
+
         <div class="match-analysis-team">
           <h4>${this.escapeHTML(away.name || "Extérieur")}</h4>
           <span>${awayStats.sampleLabel}</span>
@@ -652,12 +759,14 @@ const App = {
         ${metric("Les deux équipes marquent", format(homeStats.bothScoredRate, "%"), format(awayStats.bothScoredRate, "%"))}
       </div>
 
+      ${predictionHTML}
+
       <p class="dashboard-subtitle">
-        Analyse descriptive uniquement. Les pourcentages sont calculés
-        sur les matchs disponibles, sans garantie de résultat futur.
+        Les estimations sont indicatives et ne garantissent aucun résultat.
       </p>
     `;
   },
+
 
   // ==========================================
   // CHAMPIONNATS API NINJAS
