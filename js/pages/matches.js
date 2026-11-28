@@ -895,23 +895,25 @@ getFilteredMatches() {
     return matches;
   },
 
-  renderFilteredMatches() {
-    const container = document.getElementById("matches-list");
-    if (!container) return;
+  
+renderFilteredMatches() {
+  const container = document.getElementById("matches-list");
+  if (!container) return;
 
-    const matches = this.getFilteredMatches();
+  const matches = this.getFilteredMatches();
 
-    if (!matches.length) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <p>Aucun match ne correspond à ces filtres.</p>
-        </div>
-      `;
-      return;
-    }
+  if (!matches.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        Aucun match ne correspond aux filtres.
+      </div>
+    `;
+    return;
+  }
 
-    container.innerHTML = this.renderCountryGroups(matches);
-  },
+  container.replaceChildren(this.renderCountryGroups(matches));
+},
+
 
   async loadToday() {
     const container = document.getElementById("matches-list");
