@@ -337,30 +337,7 @@ const Matches = {
   // ==========================================
   // CARTE DE MATCH
   // ==========================================
-// ✅ NOUVEAU : Gérer le clic sur la carte
-    card.addEventListener("click", () => {
-      // Si tu avais une fonction pour ouvrir un match, décommente la ligne en dessous :
-      // this.openMatchDetails(match);
-      
-      // En attendant, on affiche les infos dans la console pour tester :
-      console.log("Match cliqué :", match.teams.home.name, "vs", match.teams.away.name);
-      
-      // Optionnel : Tu peux lancer l'analyse direct sur ce match précis !
-      if (window.SPORTPULSE_DASHBOARD && match.teams.home.id) {
-          // Astuce : on navigue vers le dashboard et on lance l'analyse de CE match
-          // (On verra ça en détail plus tard)
-      }
-    });
 
-    // Pour que le clavier fonctionne aussi (accessibilité)
-    card.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        card.click();
-      }
-    });
-
-    return card;
   createCard(match) {
     const card = document.createElement("article");
     card.className = "dashboard-match-card";
@@ -463,6 +440,19 @@ const Matches = {
     footer.append(footerLeft, favoriteButton);
     card.dataset.status = statusInfo.type;
     card.append(league, teams, footer);
+
+    // ✅ CORRECTION : Le gestionnaire de clic est maintenant à l'intérieur de createCard
+    card.addEventListener("click", () => {
+      console.log("Match cliqué :", match.teams.home.name, "vs", match.teams.away.name);
+      // L'action à effectuer au clic sur un match ira ici
+    });
+
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        card.click();
+      }
+    });
 
     return card;
   },
@@ -1493,7 +1483,7 @@ const Matches = {
   },
 
   // ==========================================
-  // ✅ NOUVEAU — RENDU DE LA PAGE (appelé par app.js)
+  // ✅ RENDU DE LA PAGE (appelé par app.js)
   // ==========================================
 
   render() {
@@ -1538,7 +1528,7 @@ const Matches = {
   },
 
   // ==========================================
-  // ✅ NOUVEAU — HOOK D'ENTRÉE (appelé par app.js)
+  // ✅ HOOK D'ENTRÉE (appelé par app.js)
   // ==========================================
 
   onEnter() {
