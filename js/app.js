@@ -1200,7 +1200,7 @@ const App = {
 
         <div class="match-detail-section">
           <h3>Centre d'analyse</h3>
-          <p>Indicateurs calculés sur les cinq derniers matchs terminés.</p>
+          <p>Indicateurs calculés sur les dix derniers matchs terminés disponibles.</p>
           <div id="match-analysis-content">
             <div class="dashboard-empty">
               En attente des données des deux équipes...
