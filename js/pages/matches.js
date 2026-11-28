@@ -989,7 +989,8 @@ async loadToday() {
 
     current.setDate(current.getDate() + offset);
     this.selectedDate = current.toISOString().slice(0, 10);
-
+const dateLabel = document.getElementById("matches-selected-date");
+if (dateLabel) dateLabel.textContent = this.selectedDate;
     this.loadToday();
   },
 
