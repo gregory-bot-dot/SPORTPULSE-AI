@@ -791,41 +791,85 @@ const Matches = {
     return groups;
   },
 
-  renderCountryGroups(matches) {
-    const groups = this.groupMatchesByCountry(matches);
+  
+renderCountryGroups(matches) {
+  const fragment = document.createDocumentFragment();
+  const groups = this.groupMatchesByCountry(matches);
 
-    return Object.entries(groups).map(([country, games]) => `
-      <section class="country-group">
-        <h3>${this.escapeHTML(country)}</h3>
-        <div class="country-matches">
-          ${games.map(match => this.createCard(match)).join("")}
-        </div>
-      </section>
-    `).join("");
-  },
+  Object.entries(groups).forEach(([country, games]) => {
+    const section = document.createElement("section");
+    section.className = "country-group";
 
-  getFilteredMatches() {
-    let matches = [...(this.currentFixtures || [])];
+    const heading = document.createElement("h3");
+    heading.textContent = country;
 
-    if (this.activeStatus && this.activeStatus !== "all") {
-      matches = matches.filter(match => {
-        const status = match.fixture?.status?.short;
+    const list = document.createElement("div");
+    list.className = "country-matches";
 
-        if (this.activeStatus === "live") {
-          return ["1H", "2H", "HT", "ET", "P", "LIVE"].includes(status);
-        }
+    games.forEach(match => {
+      list.appendChild(this.createCard(match));
+    });
 
-        if (this.activeStatus === "upcoming") {
-          return ["NS", "TBD"].includes(status);
-        }
+    section.append(heading, list);
+    fragment.appendChild(section);
+  });
 
-        if (this.activeStatus === "finished") {
-          return ["FT", "AET", "PEN"].includes(status);
-        }
+  return fragment;
+},
 
-        return true;
-      });
-    }
+
+  
+getFilteredMatches() {
+  let matches = [...this.currentFixtures];
+
+  if (this.currentFilter !== "all") {
+    matches = matches.filter(match => {
+      const status = match.fixture?.status?.short;
+
+      if (this.currentFilter === "live") {
+        return ["1H", "2H", "HT", "ET", "BT", "P", "LIVE"].includes(status);
+      }
+
+      if (this.currentFilter === "upcoming") {
+        return !["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "FT", "AET", "PEN", "CANC", "PST"].includes(status);
+      }
+
+      if (this.currentFilter === "finished") {
+        return ["FT", "AET", "PEN"].includes(status);
+      }
+
+      return true;
+    });
+  }
+
+  if (this.currentLeague !== "all") {
+    matches = matches.filter(match =>
+      this.getLeagueKey(match) === String(this.currentLeague)
+    );
+  }
+
+  if (this.currentCountry !== "all") {
+    matches = matches.filter(match =>
+      this.getCountry(match) === this.currentCountry
+    );
+  }
+
+  const query = String(this.searchTerm || "").toLowerCase().trim();
+
+  if (query) {
+    matches = matches.filter(match => {
+      const text = [
+        match.teams?.home?.name,
+        match.teams?.away?.name,
+        match.league?.name
+      ].join(" ").toLowerCase();
+
+      return text.includes(query);
+    });
+  }
+
+  return matches;
+},
 
     if (this.selectedLeague && this.selectedLeague !== "all") {
       matches = matches.filter(match =>
