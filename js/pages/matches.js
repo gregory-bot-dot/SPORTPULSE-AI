@@ -425,9 +425,19 @@ const Matches = {
       }
 
       const [homeData, awayData] = await Promise.all([
-        window.SPORTPULSE_DATA.getTeamForm(home, home, league),
-        window.SPORTPULSE_DATA.getTeamForm(away, away, league)
-      ]);
+  window.SPORTPULSE_DATA.getTeamForm(
+    home,
+    home,
+    league,
+    "api-ninjas"
+  ),
+  window.SPORTPULSE_DATA.getTeamForm(
+    away,
+    away,
+    league,
+    "api-ninjas"
+  )
+]);
 
       const current = document.getElementById("match-modal-body");
 
