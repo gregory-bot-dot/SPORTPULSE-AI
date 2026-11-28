@@ -1,4 +1,3 @@
-
 /* ==========================================
    SPORTPULSE AI — SECURE API WORKER
    API-FOOTBALL + API NINJAS
@@ -920,13 +919,22 @@ export default {
       const teamName = url.searchParams.get("name");
       const teamLeague = (url.searchParams.get("league") || "").toLowerCase();
 
-      if (!team || !/^\d+$/.test(team)) {
-        return json({ error: "Identifiant de l'équipe invalide" }, 400);
+      // ✅ FIX : On accepte les ID non-numériques (venant de Ninjas)
+      if (!team) {
+        return json({ error: "Identifiant de l'équipe manquant" }, 400);
       }
 
       const cache = caches.default;
       const cacheKey = getCacheKey(url);
       let ninjasMatches = [];
+
+      // ✅ FIX : On convertit l'ID de ligue numérique d'API-Football (ex: "61") 
+      // en nom de ligue pour API Ninjas (ex: "ligue1")
+      const leagueMap = {
+        "61": "ligue1", "62": "ligue2", "39": "epl", "140": "laliga",
+        "78": "bundesliga", "135": "seriea", "2": "ucl", "3": "uel"
+      };
+      const ninjasLeagueSlug = leagueMap[teamLeague] || teamLeague;
 
       const makeNinjasResponse = () => new Response(JSON.stringify({
         get: "team-form",
@@ -949,14 +957,14 @@ export default {
 
         if (
           teamName &&
-          teamLeague &&
-          ALLOWED_LEAGUES.includes(teamLeague) &&
+          ninjasLeagueSlug &&
+          ALLOWED_LEAGUES.includes(ninjasLeagueSlug) &&
           env.API_NINJAS_KEY
         ) {
           try {
             const season = new Date().getUTCFullYear();
             const ninjasEndpoint =
-              `/soccermatches?league=${encodeURIComponent(teamLeague)}` +
+              `/soccermatches?league=${encodeURIComponent(ninjasLeagueSlug)}` +
               `&team=${encodeURIComponent(teamName)}` +
               `&season=${season}&offset=0`;
 
@@ -969,6 +977,13 @@ export default {
           } catch (ninjasError) {
             console.error("NINJAS TEAM FORM:", ninjasError.message);
           }
+        }
+
+        // Si l'ID de l'équipe n'est pas un nombre (donc vient de Ninjas), 
+        // on ne tente même pas l'API-Football et on renvoie ce qu'on a de Ninjas.
+        if (!/^\d+$/.test(team)) {
+           if (ninjasMatches.length > 0) return saveCache(cache, cacheKey, makeNinjasResponse());
+           return json({ success: false, error: "Données insuffisantes pour cette équipe (Secours)." }, 404);
         }
 
         if (!env.API_FOOTBALL_KEY) {
