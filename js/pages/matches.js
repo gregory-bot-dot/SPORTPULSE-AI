@@ -296,6 +296,7 @@ const Matches = {
     return card;
   },
 
+  
   // ==========================================
   // MODALE + ANALYSE DE SECOURS
   // ==========================================
@@ -303,109 +304,327 @@ const Matches = {
   openMatchDetails(match) {
     const old = document.getElementById("sportpulse-match-modal");
     if (old) old.remove();
+
     const overlay = document.createElement("div");
     overlay.id = "sportpulse-match-modal";
     overlay.className = "match-modal-overlay";
-    const numeric = /^\\d+$/.test(String(match.fixture?.id));
+
+    const numeric = /^\d+$/.test(String(match.fixture?.id));
     const home = match.teams?.home?.name || "Équipe domicile";
     const away = match.teams?.away?.name || "Équipe extérieure";
     const date = match.fixture?.date || new Date().toISOString();
-    const score = match.goals?.home != null && match.goals?.away != null ? `${match.goals.home} - ${match.goals.away}` : "VS";
+
+    const score =
+      match.goals?.home != null && match.goals?.away != null
+        ? `${match.goals.home} - ${match.goals.away}`
+        : "VS";
+
     overlay.innerHTML = `
       <div class="match-modal">
         <button class="match-modal-close" id="match-modal-close">✕</button>
+
         <div class="match-modal-header">
-          <div class="match-league-name" style="font-size:12px;opacity:.6;">${match.league?.name || "Compétition"}</div>
-          <div class="match-modal-teams"><span>${home}</span><span class="match-modal-score">${score}</span><span>${away}</span></div>
-          <div style="font-size:12px;opacity:.6;margin-top:8px;">${this.formatDateLabel(date.split("T")[0])} • ${this.formatTime(date)}</div>
+          <div class="match-league-name" style="font-size:12px;opacity:.6;">
+            ${this.escapeHTML(match.league?.name || "Compétition")}
+          </div>
+
+          <div class="match-modal-teams">
+            <span>${this.escapeHTML(home)}</span>
+            <span class="match-modal-score">${score}</span>
+            <span>${this.escapeHTML(away)}</span>
+          </div>
+
+          <div style="font-size:12px;opacity:.6;margin-top:8px;">
+            ${this.formatDateLabel(date.split("T")[0])}
+            • ${this.formatTime(date)}
+          </div>
         </div>
-        <div class="match-modal-body" id="match-modal-body" data-fixture-id="${String(match.fixture?.id)}">
-          <div class="loading-spinner">⏳ Chargement de l'analyse...</div>
+
+        <div
+          class="match-modal-body"
+          id="match-modal-body"
+          data-fixture-id="${this.escapeHTML(match.fixture?.id)}"
+        >
+          ${
+            numeric
+              ? `<div id="match-statistics">
+                   <div class="loading-spinner">⏳ Chargement des statistiques...</div>
+                 </div>`
+              : `<div class="loading-spinner">⏳ Chargement de l'analyse...</div>`
+          }
         </div>
-      </div>`;
+      </div>
+    `;
+
     document.body.appendChild(overlay);
-    document.getElementById("match-modal-close").addEventListener("click", () => overlay.remove());
-    overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
-    if (numeric) this.loadMatchStatistics(match.fixture.id);
-    else this.loadFallbackTeamAnalysis(match);
+
+    document.getElementById("match-modal-close")
+      ?.addEventListener("click", () => overlay.remove());
+
+    overlay.addEventListener("click", event => {
+      if (event.target === overlay) overlay.remove();
+    });
+
+    if (numeric) {
+      this.loadMatchStatistics(match.fixture.id);
+    } else {
+      this.loadFallbackTeamAnalysis(match);
+    }
   },
 
   async loadFallbackTeamAnalysis(match) {
     const body = document.getElementById("match-modal-body");
     if (!body) return;
+
     const fixtureId = String(match.fixture?.id ?? "");
     const home = match.teams?.home?.name;
     const away = match.teams?.away?.name;
-    const leagueName = String(match.league?.name || "").trim().toLowerCase();
+
+    const leagueName = String(match.league?.name || "")
+      .trim()
+      .toLowerCase();
+
     const leagues = {
-      "bundesliga":"bundesliga", "premier league":"epl", "ligue 1":"ligue1",
-      "ligue 2":"ligue2", "la liga":"laliga", "serie a":"seriea",
-      "champions league":"ucl", "uefa champions league":"ucl",
-      "europa league":"uel", "uefa europa league":"uel"
+      "bundesliga": "bundesliga",
+      "1. bundesliga": "bundesliga",
+      "german bundesliga": "bundesliga",
+      "premier league": "epl",
+      "english premier league": "epl",
+      "ligue 1": "ligue1",
+      "ligue 2": "ligue2",
+      "la liga": "laliga",
+      "laliga": "laliga",
+      "serie a": "seriea",
+      "champions league": "ucl",
+      "uefa champions league": "ucl",
+      "europa league": "uel",
+      "uefa europa league": "uel"
     };
+
     const league = leagues[leagueName];
+
     if (!home || !away || !league) {
-      body.innerHTML = '<p style="text-align:center;opacity:.7;">Analyse indisponible pour cette compétition.</p>';
+      body.innerHTML = `
+        <p style="text-align:center;opacity:.7;">
+          Analyse indisponible pour cette compétition.
+        </p>
+      `;
       return;
     }
-    const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({
-      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-    })[c]);
-    const show = value => value == null ? "—" : value;
-    const rate = value => value == null ? "—" : `${value} %`;
+
+    const safe = value => this.escapeHTML(value);
+    const show = value =>
+      value == null ? "—" : value;
+
+    const rate = value =>
+      value == null ? "—" : `${value} %`;
+
     try {
+      if (!window.SPORTPULSE_DATA?.getTeamForm) {
+        throw new Error("Le module de données n'est pas disponible.");
+      }
+
       const [homeData, awayData] = await Promise.all([
         window.SPORTPULSE_DATA.getTeamForm(home, home, league),
         window.SPORTPULSE_DATA.getTeamForm(away, away, league)
       ]);
+
       const current = document.getElementById("match-modal-body");
+
       if (!current || current.dataset.fixtureId !== fixtureId) return;
+
       const engine = window.SPORTPULSE_ANALYSIS;
       const predictor = window.SPORTPULSE_PREDICTION;
-      if (!engine || !predictor) throw new Error("Moteurs d'analyse non chargés.");
+
+      if (!engine || !predictor) {
+        throw new Error("Les moteurs d'analyse ne sont pas chargés.");
+      }
+
+      if (!Array.isArray(homeData) || !Array.isArray(awayData)) {
+        throw new Error("Les données de forme reçues sont invalides.");
+      }
+
       const hs = engine.summarize(homeData, home);
       const as = engine.summarize(awayData, away);
+
       const hf = engine.getFormString(homeData, home);
       const af = engine.getFormString(awayData, away);
+
       const prediction = predictor.predict(hs, as);
+
       const panel = (name, stats, form) => `
-        <section style="background:#111922;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:14px;margin:12px 0;">
-          <h4 style="color:#B6F34A;margin:0 0 10px;">${safe(name)}</h4>
-          <p>Matchs analysés : <strong>${stats.matches}</strong></p>
-          <p>Victoires : <strong>${stats.wins}</strong> · Nuls : <strong>${stats.draws}</strong> · Défaites : <strong>${stats.losses}</strong></p>
-          <p>Buts marqués / match : <strong>${show(stats.averageGoalsFor)}</strong></p>
-          <p>Buts encaissés / match : <strong>${show(stats.averageGoalsAgainst)}</strong></p>
-          <p>Clean sheets : <strong>${rate(stats.cleanSheetRate)}</strong></p>
-          <p>Plus de 2,5 buts : <strong>${rate(stats.over25Rate)}</strong></p>
-          <p>Forme récente : <strong>${safe(form || "Indisponible")}</strong></p>
-        </section>`;
-      let predictionHTML = '<h3 style="color:#B6F34A;margin:20px 0 10px;">Analyse prédictive — Poisson</h3>';
-      if (prediction.available) {
+        <section style="
+          background:#111922;
+          border:1px solid rgba(255,255,255,.08);
+          border-radius:12px;
+          padding:14px;
+          margin:12px 0;
+        ">
+          <h4 style="color:#B6F34A;margin:0 0 10px;">
+            ${safe(name)}
+          </h4>
+
+          <p>Matchs analysés :
+            <strong>${show(stats.matches)}</strong>
+          </p>
+
+          <p>
+            Victoires : <strong>${show(stats.wins)}</strong>
+            · Nuls : <strong>${show(stats.draws)}</strong>
+            · Défaites : <strong>${show(stats.losses)}</strong>
+          </p>
+
+          <p>
+            Buts marqués / match :
+            <strong>${show(stats.averageGoalsFor)}</strong>
+          </p>
+
+          <p>
+            Buts encaissés / match :
+            <strong>${show(stats.averageGoalsAgainst)}</strong>
+          </p>
+
+          <p>
+            Clean sheets :
+            <strong>${rate(stats.cleanSheetRate)}</strong>
+          </p>
+
+          <p>
+            Plus de 2,5 buts :
+            <strong>${rate(stats.over25Rate)}</strong>
+          </p>
+
+          <p>
+            Forme récente :
+            <strong>${safe(form || "Indisponible")}</strong>
+          </p>
+        </section>
+      `;
+
+      let predictionHTML = `
+        <h3 style="color:#B6F34A;margin:20px 0 10px;">
+          Analyse prédictive — Poisson
+        </h3>
+      `;
+
+      if (prediction?.available && prediction.probabilities) {
+        const probabilities = prediction.probabilities;
+        const expected = prediction.expectedGoals || {};
+        const scores = prediction.mostLikelyScores || [];
+        const confidence = prediction.confidence || {};
+
         predictionHTML += `
-          <section style="background:#111922;border:1px solid rgba(182,243,74,.25);border-radius:12px;padding:14px;">
-            <p>${safe(home)} : <strong>${prediction.probabilities.homeWin} %</strong></p>
-            <p>Nul : <strong>${prediction.probabilities.draw} %</strong></p>
-            <p>${safe(away)} : <strong>${prediction.probabilities.awayWin} %</strong></p>
-            <p>Buts attendus : <strong>${prediction.expectedGoals.home} - ${prediction.expectedGoals.away}</strong></p>
-            <p>Plus de 2,5 buts : <strong>${prediction.probabilities.over25} %</strong></p>
-            <p>Moins de 2,5 buts : <strong>${prediction.probabilities.under25} %</strong></p>
-            <p>Les deux équipes marquent : <strong>${prediction.probabilities.bothTeamsScore} %</strong></p>
+          <section style="
+            background:#111922;
+            border:1px solid rgba(182,243,74,.25);
+            border-radius:12px;
+            padding:14px;
+          ">
+            <p>
+              ${safe(home)} :
+              <strong>${show(probabilities.homeWin)} %</strong>
+            </p>
+
+            <p>
+              Match nul :
+              <strong>${show(probabilities.draw)} %</strong>
+            </p>
+
+            <p>
+              ${safe(away)} :
+              <strong>${show(probabilities.awayWin)} %</strong>
+            </p>
+
+            <p>
+              Buts attendus :
+              <strong>
+                ${show(expected.home)} - ${show(expected.away)}
+              </strong>
+            </p>
+
+            <p>
+              Plus de 2,5 buts :
+              <strong>${show(probabilities.over25)} %</strong>
+            </p>
+
+            <p>
+              Moins de 2,5 buts :
+              <strong>${show(probabilities.under25)} %</strong>
+            </p>
+
+            <p>
+              Les deux équipes marquent :
+              <strong>${show(probabilities.bothTeamsScore)} %</strong>
+            </p>
+
             <h4>Scores les plus probables</h4>
-            ${prediction.mostLikelyScores.map(x => `<p>${x.score} : <strong>${x.probability} %</strong></p>`).join("")}
-            <p style="font-size:11px;opacity:.65;">Indice de disponibilité des données : ${prediction.confidence.score}/100 (${safe(prediction.confidence.level)}).</p>
-          </section>`;
+
+            ${
+              scores.length
+                ? scores.map(item => `
+                    <p>
+                      ${safe(item.score)} :
+                      <strong>${show(item.probability)} %</strong>
+                    </p>
+                  `).join("")
+                : "<p>Scores non disponibles.</p>"
+            }
+
+            <p style="font-size:11px;opacity:.65;">
+              Indice de disponibilité des données :
+              ${show(confidence.score)}/100
+              (${safe(confidence.level || "Non précisé")}).
+            </p>
+          </section>
+        `;
       } else {
-        predictionHTML += `<p style="opacity:.75;">${safe(prediction.reason || "Données insuffisantes.")}</p><p style="font-size:12px;opacity:.65;">Matchs disponibles : ${prediction.homeMatches ?? hs.matches} pour ${safe(home)} et ${prediction.awayMatches ?? as.matches} pour ${safe(away)}.</p>`;
+        predictionHTML += `
+          <p style="opacity:.75;">
+            ${safe(prediction?.reason || "Données insuffisantes pour calculer une prédiction.")}
+          </p>
+
+          <p style="font-size:12px;opacity:.65;">
+            Matchs disponibles :
+            ${show(prediction?.homeMatches ?? hs.matches)}
+            pour ${safe(home)} et
+            ${show(prediction?.awayMatches ?? as.matches)}
+            pour ${safe(away)}.
+          </p>
+        `;
       }
+
       current.innerHTML = `
-        <h3 style="color:#B6F34A;">Forme récente des équipes</h3>
-        ${panel(home, hs, hf)}${panel(away, as, af)}${predictionHTML}
-        <p style="font-size:11px;opacity:.55;margin-top:16px;">Source : API Ninjas. Les statistiques détaillées du match (possession, tirs, corners) ne sont pas disponibles via cette source. Estimations indicatives, sans garantie de résultat.</p>`;
+        <h3 style="color:#B6F34A;">
+          Forme récente des équipes
+        </h3>
+
+        ${panel(home, hs, hf)}
+        ${panel(away, as, af)}
+        ${predictionHTML}
+
+        <p style="font-size:11px;opacity:.55;margin-top:16px;">
+          Source : API Ninjas. Les statistiques détaillées du match
+          (possession, tirs, corners) ne sont pas disponibles via cette
+          source. Les estimations sont indicatives et ne garantissent
+          aucun résultat.
+        </p>
+      `;
     } catch (error) {
       console.error("Erreur analyse de secours :", error);
+
       const current = document.getElementById("match-modal-body");
+
       if (!current || current.dataset.fixtureId !== fixtureId) return;
-      current.innerHTML = `<p style="color:#fca5a5;text-align:center;">Impossible de récupérer la forme récente des équipes.</p><p style="opacity:.6;text-align:center;font-size:12px;">${safe(error.message || "Erreur inconnue")}</p>`;
+
+      current.innerHTML = `
+        <p style="color:#fca5a5;text-align:center;">
+          Impossible de récupérer la forme récente des équipes.
+        </p>
+
+        <p style="opacity:.6;text-align:center;font-size:12px;">
+          ${safe(error.message || "Erreur inconnue")}
+        </p>
+      `;
     }
   },
 
@@ -414,7 +633,8 @@ const Matches = {
     if (!container) return;
 
     try {
-      const stats = await window.SPORTPULSE_DATA.getMatchStatistics(fixtureId);
+      const stats =
+        await window.SPORTPULSE_DATA.getMatchStatistics(fixtureId);
 
       if (!stats || !stats.length) {
         container.innerHTML = `
@@ -437,6 +657,7 @@ const Matches = {
       `).join("");
     } catch (error) {
       console.error("Erreur statistiques :", error);
+
       container.innerHTML = `
         <p class="empty-state">
           Les statistiques détaillées ne sont pas disponibles.
@@ -444,6 +665,9 @@ const Matches = {
       `;
     }
   },
+
+
+  
 
   escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, character => ({
