@@ -201,7 +201,7 @@ async function ninjasRequest(endpoint, apiKey) {
 }
 
 /* ==========================================
-   CINQ DERNIERS MATCHS
+   CINQ DERNIERS MATCHS — HISTORIQUE
 ========================================== */
 
 function getLastFiveFinished(data) {
@@ -215,6 +215,25 @@ function getLastFiveFinished(data) {
       new Date(b.fixture.date) - new Date(a.fixture.date)
     )
     .slice(0, 5);
+
+  return { ...data, results: matches.length, response: matches };
+}
+
+/* ==========================================
+   DIX DERNIERS MATCHS — FORME RÉCENTE
+========================================== */
+
+function getLastTenFinished(data) {
+  if (!Array.isArray(data.response)) return data;
+
+  const matches = data.response
+    .filter(match =>
+      ["FT", "AET", "PEN"].includes(match.fixture?.status?.short)
+    )
+    .sort((a, b) =>
+      new Date(b.fixture.date) - new Date(a.fixture.date)
+    )
+    .slice(0, 10);
 
   return { ...data, results: matches.length, response: matches };
 }
@@ -240,7 +259,7 @@ function normalizeNinjasMatches(matches, teamId, teamName) {
       new Date(b.start_time || b.date) -
       new Date(a.start_time || a.date)
     )
-    .slice(0, 5);
+    .slice(0, 10);
 
   return finished.map(match => {
     const home = match.home_team || {};
@@ -978,7 +997,7 @@ export default {
           }, 502);
         }
 
-        const finalData = getLastFiveFinished(fallbackData);
+        const finalData = getLastTenFinished(fallbackData);
 
         const response = new Response(JSON.stringify({
           ...finalData,
