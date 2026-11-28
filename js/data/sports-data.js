@@ -1,4 +1,3 @@
-
 /* ==========================================
    SPORTPULSE AI — SPORTS DATA SERVICE
    API-FOOTBALL + API NINJAS
@@ -33,14 +32,17 @@ const SportsData = {
 
       const data = await response.json();
 
-      if (data.errors && Object.keys(data.errors).length > 0) {
-        throw new Error(JSON.stringify(data.errors));
-      }
+      // Garde-fou : on ne vérifie errors/success que sur un objet non-tableau
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        if (data.errors && Object.keys(data.errors).length > 0) {
+          throw new Error(JSON.stringify(data.errors));
+        }
 
-      if (data.success === false) {
-        throw new Error(
-          data.message || data.error || "Le fournisseur n'a pas retourné de données."
-        );
+        if (data.success === false) {
+          throw new Error(
+            data.message || data.error || "Le fournisseur n'a pas retourné de données."
+          );
+        }
       }
 
       return data;
@@ -49,6 +51,16 @@ const SportsData = {
       console.error("SPORTPULSE DATA ERROR:", error);
       throw error;
     }
+  },
+
+  // ✅ PHASE 1 — Utilitaire de normalisation des fixtures
+  // Certains endpoints (team-form, head-to-head) peuvent renvoyer
+  // soit un tableau direct, soit { response: [...] } (format API-Football).
+  // Cette fonction garantit TOUJOURS un tableau exploitable.
+  normalizeFixtures(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.response)) return data.response;
+    return [];
   },
 
   // MATCHS DU JOUR
@@ -85,7 +97,9 @@ const SportsData = {
     );
   },
 
-  // FORME RÉCENTE — API NINJAS EN PRIORITÉ
+  // ✅ PHASE 1 — FORME RÉCENTE
+  // Retourne TOUJOURS un tableau de fixtures (jamais null, jamais d'objet brut).
+  // Le moteur d'analyse (analysis-engine.js) peut consommer directement.
   async getTeamForm(teamId, teamName, league) {
     if (!teamId) {
       throw new Error("Identifiant de l'équipe manquant.");
@@ -98,9 +112,11 @@ const SportsData = {
     if (teamName) params.set("name", teamName);
     if (league) params.set("league", league);
 
-    return this.request(
+    const data = await this.request(
       `/football/team-form?${params.toString()}`
     );
+
+    return this.normalizeFixtures(data);
   },
 
   // CONFRONTATIONS DIRECTES
