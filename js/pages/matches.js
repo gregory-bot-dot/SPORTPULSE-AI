@@ -994,55 +994,71 @@ if (dateLabel) dateLabel.textContent = this.selectedDate;
     this.loadToday();
   },
 
-  render() {
-    this.injectStyles();
+  
+render() {
+  this.injectStyles();
 
-    return `
-      <section class="matches-page">
-        <header class="page-header">
-          <div>
-            <h1>Matchs</h1>
-            <p>Calendrier et résultats des rencontres</p>
-          </div>
+  return `
+    <section class="matches-page">
 
-          <button type="button" id="matches-refresh">
-            Actualiser
-          </button>
-        </header>
-
-        <div class="matches-toolbar">
-          <button type="button" id="matches-previous-day">
-            ← Jour précédent
-          </button>
-
-          <strong id="matches-selected-date">
-            ${this.escapeHTML(this.selectedDate || new Date().toISOString().slice(0, 10))}
-          </strong>
-
-          <button type="button" id="matches-next-day">
-            Jour suivant →
-          </button>
+      <header class="page-header">
+        <div>
+          <h1>Matchs</h1>
+          <p>Calendrier et résultats des rencontres</p>
         </div>
 
+        <button type="button" id="matches-refresh">
+          Actualiser
+        </button>
+      </header>
+
+      <!-- RECHERCHE EN HAUT -->
+      <div class="matches-search-container">
         <input
           id="matches-search"
           type="search"
-          placeholder="Rechercher une équipe ou une compétition"
+          placeholder="🔎 Rechercher une équipe ou une compétition..."
+          autocomplete="off"
         >
+      </div>
 
-        <div class="matches-status-filters">
-          <button type="button" data-match-status="all">Tous</button>
-          <button type="button" data-match-status="live">En direct</button>
-          <button type="button" data-match-status="upcoming">À venir</button>
-          <button type="button" data-match-status="finished">Terminés</button>
-        </div>
+      <!-- FILTRES DE STATUT -->
+      <div class="matches-status-filters">
+        <button type="button" data-match-status="all">Tous</button>
+        <button type="button" data-match-status="live">🔴 En direct</button>
+        <button type="button" data-match-status="upcoming">À venir</button>
+        <button type="button" data-match-status="finished">Terminés</button>
+      </div>
 
-        <div id="matches-list">
-          <div class="loading-state">Chargement des matchs...</div>
+      <!-- NAVIGATION ENTRE LES JOURS -->
+      <div class="matches-toolbar">
+        <button type="button" id="matches-previous-day">
+          ← Jour précédent
+        </button>
+
+        <strong id="matches-selected-date">
+          ${this.escapeHTML(this.selectedDate || new Date().toISOString().slice(0, 10))}
+        </strong>
+
+        <button type="button" id="matches-next-day">
+          Jour suivant →
+        </button>
+      </div>
+
+      <!-- LISTE DES MATCHS -->
+      <div id="matches-list">
+        <div class="loading-state">
+          Chargement des matchs...
         </div>
-      </section>
-    `;
-  },
+      </div>
+
+    </section>
+  `;
+},
+
+       
+
+      
 
   onEnter() {
     this.injectStyles();
