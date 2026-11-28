@@ -272,3 +272,69 @@
     min-height: 42px;
   }
 }
+/* =========================
+   ANALYSIS CARD (Phase 1)
+   ========================= */
+.analysis-card {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.analysis-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: 600;
+}
+
+.analysis-vs {
+  opacity: 0.5;
+  font-size: 0.85em;
+  flex-shrink: 0;
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.analysis-side h4 {
+  font-size: 0.9em;
+  margin: 0 0 var(--space-2);
+  opacity: 0.85;
+}
+
+.analysis-side h4 small {
+  opacity: 0.6;
+  font-weight: 400;
+}
+
+.analysis-side ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 0.85em;
+  line-height: 1.7;
+}
+
+.analysis-footer {
+  font-size: 0.85em;
+  opacity: 0.8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.analysis-footer strong {
+  color: var(--accent);
+}
+
+@media (max-width: 768px) {
+  .analysis-grid {
+    grid-template-columns: 1fr;
+  }
+}
