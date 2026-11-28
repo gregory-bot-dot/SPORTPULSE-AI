@@ -919,7 +919,13 @@ export default {
       const teamName = url.searchParams.get("name");
       const teamLeague = (url.searchParams.get("league") || "").toLowerCase();
 
-      // ✅ FIX : On accepte les ID non-numériques (venant de Ninjas)
+      // CORRECTION : choix du fournisseur demandé par le Dashboard.
+      const requestedProvider = (
+        url.searchParams.get("provider") || "auto"
+      ).toLowerCase();
+
+      const forceNinjas = requestedProvider === "api-ninjas";
+
       if (!team) {
         return json({ error: "Identifiant de l'équipe manquant" }, 400);
       }
@@ -928,12 +934,11 @@ export default {
       const cacheKey = getCacheKey(url);
       let ninjasMatches = [];
 
-      // ✅ FIX : On convertit l'ID de ligue numérique d'API-Football (ex: "61") 
-      // en nom de ligue pour API Ninjas (ex: "ligue1")
       const leagueMap = {
         "61": "ligue1", "62": "ligue2", "39": "epl", "140": "laliga",
         "78": "bundesliga", "135": "seriea", "2": "ucl", "3": "uel"
       };
+
       const ninjasLeagueSlug = leagueMap[teamLeague] || teamLeague;
 
       const makeNinjasResponse = () => new Response(JSON.stringify({
@@ -963,27 +968,63 @@ export default {
         ) {
           try {
             const season = new Date().getUTCFullYear();
+
             const ninjasEndpoint =
               `/soccermatches?league=${encodeURIComponent(ninjasLeagueSlug)}` +
               `&team=${encodeURIComponent(teamName)}` +
               `&season=${season}&offset=0`;
 
-            const matches = await ninjasRequest(ninjasEndpoint, env.API_NINJAS_KEY);
-            ninjasMatches = normalizeNinjasMatches(matches, team, teamName);
+            const matches = await ninjasRequest(
+              ninjasEndpoint,
+              env.API_NINJAS_KEY
+            );
+
+            ninjasMatches = normalizeNinjasMatches(
+              matches,
+              team,
+              teamName
+            );
 
             if (ninjasMatches.length >= 10) {
               return saveCache(cache, cacheKey, makeNinjasResponse());
             }
+
           } catch (ninjasError) {
             console.error("NINJAS TEAM FORM:", ninjasError.message);
           }
         }
 
-        // Si l'ID de l'équipe n'est pas un nombre (donc vient de Ninjas), 
-        // on ne tente même pas l'API-Football et on renvoie ce qu'on a de Ninjas.
+        // ==========================================
+        // FOURNISSEUR API NINJAS FORCÉ PAR LE DASHBOARD
+        // ==========================================
+
+        if (forceNinjas) {
+          if (ninjasMatches.length > 0) {
+            return saveCache(cache, cacheKey, makeNinjasResponse());
+          }
+
+          return json({
+            success: false,
+            provider: "API Ninjas",
+            error: "Aucun historique exploitable trouvé pour cette équipe.",
+            requestedTeam: teamName,
+            league: ninjasLeagueSlug,
+            results: 0,
+            response: []
+          }, 404);
+        }
+
+        // Si l'ID de l'équipe n'est pas numérique,
+        // on ne tente pas API-Football.
         if (!/^\d+$/.test(team)) {
-           if (ninjasMatches.length > 0) return saveCache(cache, cacheKey, makeNinjasResponse());
-           return json({ success: false, error: "Données insuffisantes pour cette équipe (Secours)." }, 404);
+          if (ninjasMatches.length > 0) {
+            return saveCache(cache, cacheKey, makeNinjasResponse());
+          }
+
+          return json({
+            success: false,
+            error: "Données insuffisantes pour cette équipe (Secours)."
+          }, 404);
         }
 
         if (!env.API_FOOTBALL_KEY) {
@@ -998,6 +1039,7 @@ export default {
         }
 
         const season = new Date().getUTCFullYear();
+
         const fallbackEndpoint =
           `/fixtures?team=${encodeURIComponent(team)}&season=${season}`;
 
@@ -1008,9 +1050,13 @@ export default {
             fallbackEndpoint,
             env.API_FOOTBALL_KEY
           );
+
         } catch (error) {
           if (ninjasMatches.length > 0) {
-            console.warn("API-FOOTBALL indisponible : conservation des données Ninjas.");
+            console.warn(
+              "API-FOOTBALL indisponible : conservation des données Ninjas."
+            );
+
             return saveCache(cache, cacheKey, makeNinjasResponse());
           }
 
@@ -1138,6 +1184,7 @@ export default {
 
       try {
         data = await footballRequest(endpoint, env.API_FOOTBALL_KEY);
+
       } catch (error) {
         if (path === "/football/fixtures" && error.rateLimit) {
           return getNinjasFixtures(
