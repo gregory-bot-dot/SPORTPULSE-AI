@@ -1,10 +1,11 @@
+
 /* ==========================================
    SPORTPULSE AI — SPORTS DATA SERVICE
    API-FOOTBALL + API NINJAS
+   Version 1.1 — fournisseur explicite
 ========================================== */
 
 const SportsData = {
-
   provider: {
     name: "API-Football + API Ninjas",
     status: "connected"
@@ -27,12 +28,16 @@ const SportsData = {
       );
 
       if (!response.ok) {
-        throw new Error(`Erreur serveur : ${response.status}`);
+        let message = `Erreur serveur : ${response.status}`;
+        try {
+          const errorData = await response.json();
+          message = errorData.error || errorData.message || message;
+        } catch {}
+        throw new Error(message);
       }
 
       const data = await response.json();
 
-      // Garde-fou : on ne vérifie errors/success que sur un objet non-tableau
       if (data && typeof data === "object" && !Array.isArray(data)) {
         if (data.errors && Object.keys(data.errors).length > 0) {
           throw new Error(JSON.stringify(data.errors));
@@ -40,47 +45,39 @@ const SportsData = {
 
         if (data.success === false) {
           throw new Error(
-            data.message || data.error || "Le fournisseur n'a pas retourné de données."
+            data.message || data.error ||
+            "Le fournisseur n'a pas retourné de données."
           );
         }
       }
 
       return data;
-
     } catch (error) {
       console.error("SPORTPULSE DATA ERROR:", error);
       throw error;
     }
   },
 
-  // ✅ PHASE 1 — Utilitaire de normalisation des fixtures
-  // Certains endpoints (team-form, head-to-head) peuvent renvoyer
-  // soit un tableau direct, soit { response: [...] } (format API-Football).
-  // Cette fonction garantit TOUJOURS un tableau exploitable.
   normalizeFixtures(data) {
     if (Array.isArray(data)) return data;
     if (data && Array.isArray(data.response)) return data.response;
     return [];
   },
 
-  // MATCHS DU JOUR
   async getFixtures(date) {
     return this.request(
       `/football/fixtures?date=${encodeURIComponent(date)}`
     );
   },
 
-  // MATCHS EN DIRECT
   async getLiveMatches() {
     return this.request("/football/live");
   },
 
-  // COMPÉTITIONS
   async getLeagues() {
     return this.request("/football/leagues");
   },
 
-  // STATISTIQUES D'UN MATCH
   async getMatchStatistics(fixtureId) {
     if (!fixtureId) {
       throw new Error("Identifiant du match manquant.");
@@ -97,29 +94,35 @@ const SportsData = {
     );
   },
 
-  // ✅ PHASE 1 — FORME RÉCENTE
-  // Retourne TOUJOURS un tableau de fixtures (jamais null, jamais d'objet brut).
-  // Le moteur d'analyse (analysis-engine.js) peut consommer directement.
-  async getTeamForm(teamId, teamName, league) {
-    if (!teamId) {
-      throw new Error("Identifiant de l'équipe manquant.");
+  // HISTORIQUE D'UNE ÉQUIPE
+  async getTeamForm(teamId, teamName, league, provider = "auto") {
+    if (!teamId || !teamName) {
+      throw new Error("Identifiant ou nom de l'équipe manquant.");
     }
 
     const params = new URLSearchParams({
-      team: String(teamId)
+      team: String(teamId),
+      name: String(teamName)
     });
 
-    if (teamName) params.set("name", teamName);
     if (league) params.set("league", league);
+    if (provider) params.set("provider", provider);
 
     const data = await this.request(
       `/football/team-form?${params.toString()}`
     );
 
-    return this.normalizeFixtures(data);
+    const matches = this.normalizeFixtures(data);
+
+    if (!matches.length) {
+      throw new Error(
+        `Aucun historique trouvé pour ${teamName}.`
+      );
+    }
+
+    return matches;
   },
 
-  // CONFRONTATIONS DIRECTES
   async getHeadToHead(
     homeId,
     awayId,
@@ -127,11 +130,7 @@ const SportsData = {
     awayName,
     league
   ) {
-    if (
-      !homeId ||
-      !awayId ||
-      String(homeId) === String(awayId)
-    ) {
+    if (!homeId || !awayId || String(homeId) === String(awayId)) {
       throw new Error("Identifiants des équipes invalides.");
     }
 
@@ -149,11 +148,9 @@ const SportsData = {
     );
   },
 
-  // ÉTAT DU SERVICE
   getStatus() {
     return this.provider;
   }
-
 };
 
 window.SPORTPULSE_DATA = SportsData;
