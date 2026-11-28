@@ -135,7 +135,7 @@ const Dashboard = {
 
         </section>
 
-        <!-- ✅ NOUVEAU Phase 1 — Analyse 10 matchs -->
+        <!-- ✅ Analyse 10 matchs -->
         <section class="dashboard-panel">
           <div class="dashboard-panel-header">
             <div>
@@ -203,7 +203,6 @@ const Dashboard = {
     `;
   },
 
-  // ✅ NOUVEAU Phase 1 — date locale YYYY-MM-DD
   getTodayISO() {
     const d = new Date();
     return [
@@ -213,8 +212,6 @@ const Dashboard = {
     ].join("-");
   },
 
-  // ✅ NOUVEAU Phase 1 — récupère les fixtures du jour
-  // Réutilise le cache de matches.js si déjà chargé (1 seul fetch au total).
   async getTodayFixtures() {
     const cached = window.SPORTPULSE_MATCHES?.currentFixtures;
     if (Array.isArray(cached) && cached.length > 0) {
@@ -228,7 +225,6 @@ const Dashboard = {
     return [];
   },
 
-  // ✅ NOUVEAU Phase 1 — analyse le premier match du jour
   async analyzeFirstMatch() {
     const container = document.getElementById("dashboard-analysis");
     if (!container) return;
@@ -248,19 +244,25 @@ const Dashboard = {
         return;
       }
 
-      const fixture = fixtures[0];
-      const homeTeam = fixture.teams?.home;
-      const awayTeam = fixture.teams?.away;
-      const leagueId = fixture.league?.id;
+      // ✅ FIX : On cherche le premier match avec des ID numériques valides (API-Football)
+      // pour éviter l'erreur 400 si les données viennent de l'API de secours (Ninjas)
+      const fixture = fixtures.find(f => 
+        f.teams?.home?.id && /^\d+$/.test(String(f.teams.home.id)) && 
+        f.teams?.away?.id && /^\d+$/.test(String(f.teams.away.id))
+      );
 
-      if (!homeTeam?.id || !awayTeam?.id) {
+      if (!fixture) {
         container.className = "dashboard-empty";
         container.innerHTML = `
-          <strong>Match incomplet</strong>
-          <p>Les identifiants des équipes sont manquants.</p>
+          <strong>Analyse indisponible</strong>
+          <p>Les matchs affichés proviennent de la source de secours (API limitée). L'analyse statistique nécessite les données de l'API principale.</p>
         `;
         return;
       }
+
+      const homeTeam = fixture.teams.home;
+      const awayTeam = fixture.teams.away;
+      const leagueId = fixture.league?.id;
 
       container.innerHTML = `
         <p class="dashboard-loading">
@@ -268,7 +270,6 @@ const Dashboard = {
         </p>
       `;
 
-      // Récupération parallèle des formes
       const [homeForm, awayForm] = await Promise.all([
         window.SPORTPULSE_DATA.getTeamForm(homeTeam.id, homeTeam.name, leagueId),
         window.SPORTPULSE_DATA.getTeamForm(awayTeam.id, awayTeam.name, leagueId)
@@ -305,7 +306,6 @@ const Dashboard = {
     }
   },
 
-  // ✅ NOUVEAU Phase 1 — rendu de la carte analyse
   renderAnalysisCard(analysis, homeTeam, awayTeam) {
     const totalMatches = analysis.home.matches + analysis.away.matches;
     const confidence =
@@ -334,7 +334,6 @@ const Dashboard = {
     `;
   },
 
-  // ✅ NOUVEAU Phase 1 — bloc stats d'une équipe
   renderTeamBlock(stats, form, label) {
     return `
       <div class="analysis-side">
@@ -352,7 +351,6 @@ const Dashboard = {
     `;
   },
 
-  // ✅ NOUVEAU Phase 1 — formatage "—" pour null
   fmt(value, suffix = "") {
     if (value === null || value === undefined) return "—";
     return `${value}${suffix}`;
