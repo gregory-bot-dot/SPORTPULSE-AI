@@ -1,35 +1,44 @@
 
 /* ==========================================
    SPORTPULSE AI — ANALYSIS ENGINE
-   Statistiques réelles sur les 5 derniers matchs
+   Statistiques réelles sur les 10 derniers matchs
+   Version 1.1
 ========================================== */
 
 const AnalysisEngine = {
+
+  MAX_MATCHES: 10,
 
   getFinishedMatches(data) {
     const matches = Array.isArray(data?.response)
       ? data.response
       : [];
 
-    return matches.filter(match => {
-      const status = match.fixture?.status?.short;
+    return matches
+      .filter(match => {
+        const status = match.fixture?.status?.short;
 
-      const home = Number(match.goals?.home);
-      const away = Number(match.goals?.away);
+        const home = Number(match.goals?.home);
+        const away = Number(match.goals?.away);
 
-      return (
-        ["FT", "AET", "PEN"].includes(status) &&
-        Number.isFinite(home) &&
-        Number.isFinite(away)
-      );
-    });
+        return (
+          ["FT", "AET", "PEN"].includes(status) &&
+          Number.isFinite(home) &&
+          Number.isFinite(away)
+        );
+      })
+      .sort((a, b) =>
+        new Date(b.fixture?.date || 0) -
+        new Date(a.fixture?.date || 0)
+      )
+      .slice(0, this.MAX_MATCHES);
   },
 
   summarize(data, teamId) {
     const matches = this.getFinishedMatches(data);
 
     const stats = {
-      matches: matches.length,
+      matches: 0,
       wins: 0,
       draws: 0,
       losses: 0,
@@ -39,6 +48,7 @@ const AnalysisEngine = {
       failedToScore: 0,
       over25: 0,
       bothScored: 0,
+
       home: {
         matches: 0,
         wins: 0,
@@ -47,6 +57,7 @@ const AnalysisEngine = {
         goalsFor: 0,
         goalsAgainst: 0
       },
+
       away: {
         matches: 0,
         wins: 0,
@@ -74,8 +85,13 @@ const AnalysisEngine = {
         isHome ? match.goals.away : match.goals.home
       );
 
+      if (!Number.isFinite(scored) || !Number.isFinite(conceded)) {
+        continue;
+      }
+
       const venue = isHome ? stats.home : stats.away;
 
+      stats.matches++;
       stats.goalsFor += scored;
       stats.goalsAgainst += conceded;
 
@@ -94,10 +110,15 @@ const AnalysisEngine = {
         venue.losses++;
       }
 
-      if (conceded === 0) stats.cleanSheets++;
-      if (scored === 0) stats.failedToScore++;
+      if (conceded === 0) {
+        stats.cleanSheets++;
+      }
 
-      if (scored + conceded > 2.5) {
+      if (scored === 0) {
+        stats.failedToScore++;
+      }
+
+      if (scored + conceded >= 3) {
         stats.over25++;
       }
 
@@ -177,11 +198,13 @@ const AnalysisEngine = {
 
   average(total, count) {
     if (!count) return null;
+
     return Number((total / count).toFixed(2));
   },
 
   percentage(value, total) {
     if (!total) return null;
+
     return Math.round((value / total) * 100);
   },
 
@@ -197,4 +220,4 @@ const AnalysisEngine = {
 
 window.SPORTPULSE_ANALYSIS = AnalysisEngine;
 
-console.log("SPORTPULSE AI — Moteur statistique chargé");
+console.log("SPORTPULSE AI — Moteur statistique v1.1 chargé");
