@@ -1,6 +1,8 @@
+
 /* ==========================================
-   SPORTPULSE AI — DASHBOARD PAGE
-   Phase 1 : carte Analyse 10 matchs
+   SPORTPULSE AI — DASHBOARD
+   Analyse 10 matchs + prédictions Poisson
+   Version 1.2
 ========================================== */
 
 const Dashboard = {
@@ -135,16 +137,15 @@ const Dashboard = {
 
         </section>
 
-        <!-- ✅ Analyse 10 matchs -->
         <section class="dashboard-panel">
           <div class="dashboard-panel-header">
             <div>
-              <h2 class="dashboard-panel-title">Analyse 10 matchs</h2>
+              <h2 class="dashboard-panel-title">Analyse & prédictions</h2>
               <p class="dashboard-panel-subtitle">
-                Forme des deux équipes sur les 10 derniers matchs terminés
+                Statistiques des 10 derniers matchs et modèle Poisson
               </p>
             </div>
-            <span class="badge badge-accent">v1.1</span>
+            <span class="badge badge-accent">v1.2</span>
           </div>
 
           <div class="dashboard-analysis-actions">
@@ -160,8 +161,8 @@ const Dashboard = {
           <div id="dashboard-analysis" class="dashboard-empty">
             <strong>Aucune analyse lancée</strong>
             <p>
-              Cliquez sur le bouton pour analyser
-              le premier match du jour.
+              Lancez une analyse pour afficher les statistiques
+              et les estimations du modèle.
             </p>
           </div>
         </section>
@@ -187,24 +188,28 @@ const Dashboard = {
 
             <div class="dashboard-activity-item">
               <span class="dashboard-activity-dot"></span>
-              <span>Connexion aux données sportives préparée.</span>
+              <span>Moteur statistique et prédictif connecté.</span>
             </div>
           </div>
         </section>
 
         <p class="dashboard-disclaimer">
           SPORTPULSE AI est un outil d'analyse statistique.
-          Les prédictions ne garantissent aucun résultat.
-          Les données sportives et les cotes sont affichées
-          uniquement après connexion de sources vérifiées.
+          Les estimations ne garantissent aucun résultat
+          et ne constituent pas un conseil de pari.
         </p>
 
       </div>
     `;
   },
 
+  // ==========================================
+  // DATE
+  // ==========================================
+
   getTodayISO() {
     const d = new Date();
+
     return [
       d.getFullYear(),
       String(d.getMonth() + 1).padStart(2, "0"),
@@ -212,51 +217,77 @@ const Dashboard = {
     ].join("-");
   },
 
+  // ==========================================
+  // RÉCUPÉRATION DES MATCHS
+  // ==========================================
+
   async getTodayFixtures() {
     const cached = window.SPORTPULSE_MATCHES?.currentFixtures;
+
     if (Array.isArray(cached) && cached.length > 0) {
       return cached;
     }
 
-    const data = await window.SPORTPULSE_DATA.getFixtures(this.getTodayISO());
+    if (!window.SPORTPULSE_DATA) {
+      throw new Error("Service de données sportives indisponible.");
+    }
+
+    const data = await window.SPORTPULSE_DATA.getFixtures(
+      this.getTodayISO()
+    );
 
     if (Array.isArray(data)) return data;
-    if (data && Array.isArray(data.response)) return data.response;
+
+    if (data && Array.isArray(data.response)) {
+      return data.response;
+    }
+
     return [];
   },
 
+  // ==========================================
+  // LANCEMENT DE L'ANALYSE
+  // ==========================================
+
   async analyzeFirstMatch() {
     const container = document.getElementById("dashboard-analysis");
+
     if (!container) return;
 
     container.className = "";
-    container.innerHTML = `<p class="dashboard-loading">⏳ Chargement des matchs…</p>`;
+    container.innerHTML = `
+      <p class="dashboard-loading">
+        ⏳ Chargement des matchs…
+      </p>
+    `;
 
     try {
       const fixtures = await this.getTodayFixtures();
 
       if (!fixtures.length) {
-        container.className = "dashboard-empty";
-        container.innerHTML = `
-          <strong>Aucun match disponible</strong>
-          <p>La source sportive n'a renvoyé aucune rencontre pour aujourd'hui.</p>
-        `;
+        this.showMessage(
+          container,
+          "Aucun match disponible",
+          "La source sportive n'a renvoyé aucune rencontre pour aujourd'hui."
+        );
         return;
       }
 
-      // ✅ FIX : On cherche le premier match avec des ID numériques valides (API-Football)
-      // pour éviter l'erreur 400 si les données viennent de l'API de secours (Ninjas)
-      const fixture = fixtures.find(f => 
-        f.teams?.home?.id && /^\d+$/.test(String(f.teams.home.id)) && 
-        f.teams?.away?.id && /^\d+$/.test(String(f.teams.away.id))
+      // On conserve uniquement les matchs avec des identifiants
+      // API-Football numériques.
+      const fixture = fixtures.find(f =>
+        f.teams?.home?.id &&
+        /^\d+$/.test(String(f.teams.home.id)) &&
+        f.teams?.away?.id &&
+        /^\d+$/.test(String(f.teams.away.id))
       );
 
       if (!fixture) {
-        container.className = "dashboard-empty";
-        container.innerHTML = `
-          <strong>Analyse indisponible</strong>
-          <p>Les matchs affichés proviennent de la source de secours (API limitée). L'analyse statistique nécessite les données de l'API principale.</p>
-        `;
+        this.showMessage(
+          container,
+          "Analyse indisponible",
+          "Les matchs disponibles proviennent de la source de secours. Les identifiants nécessaires à cette analyse ne sont pas disponibles."
+        );
         return;
       }
 
@@ -266,13 +297,31 @@ const Dashboard = {
 
       container.innerHTML = `
         <p class="dashboard-loading">
-          ⏳ Analyse de <strong>${homeTeam.name}</strong> vs <strong>${awayTeam.name}</strong>…
+          ⏳ Récupération des historiques de
+          <strong>${this.escapeHtml(homeTeam.name)}</strong>
+          et
+          <strong>${this.escapeHtml(awayTeam.name)}</strong>…
         </p>
       `;
 
+      if (
+        !window.SPORTPULSE_DATA ||
+        !window.SPORTPULSE_ANALYSIS
+      ) {
+        throw new Error("Le moteur de données ou d'analyse n'est pas chargé.");
+      }
+
       const [homeForm, awayForm] = await Promise.all([
-        window.SPORTPULSE_DATA.getTeamForm(homeTeam.id, homeTeam.name, leagueId),
-        window.SPORTPULSE_DATA.getTeamForm(awayTeam.id, awayTeam.name, leagueId)
+        window.SPORTPULSE_DATA.getTeamForm(
+          homeTeam.id,
+          homeTeam.name,
+          leagueId
+        ),
+        window.SPORTPULSE_DATA.getTeamForm(
+          awayTeam.id,
+          awayTeam.name,
+          leagueId
+        )
       ]);
 
       const analysis = window.SPORTPULSE_ANALYSIS.analyzeMatch(
@@ -282,32 +331,66 @@ const Dashboard = {
         awayTeam.id
       );
 
-      if (!analysis.hasData) {
-        container.className = "dashboard-empty";
-        container.innerHTML = `
-          <strong>Historique insuffisant</strong>
-          <p>
-            Les 10 derniers matchs de ces équipes
-            ne sont pas disponibles via la source actuelle.
-          </p>
-        `;
+      if (
+        !analysis.home.matches ||
+        !analysis.away.matches
+      ) {
+        this.showMessage(
+          container,
+          "Historique insuffisant",
+          "Il faut des matchs terminés pour chacune des deux équipes."
+        );
         return;
       }
 
-      container.innerHTML = this.renderAnalysisCard(analysis, homeTeam, awayTeam);
+      // Connexion au moteur Poisson
+      let prediction = null;
 
-    } catch (err) {
-      console.error("[Dashboard.analyzeFirstMatch]", err);
-      container.className = "dashboard-empty";
-      container.innerHTML = `
-        <strong>Erreur d'analyse</strong>
-        <p>${err?.message || "Une erreur est survenue."}</p>
-      `;
+      if (
+        window.SPORTPULSE_PREDICTION &&
+        typeof window.SPORTPULSE_PREDICTION.predict === "function"
+      ) {
+        prediction = window.SPORTPULSE_PREDICTION.predict(
+          analysis.home,
+          analysis.away
+        );
+      }
+
+      container.className = "";
+      container.innerHTML = this.renderAnalysisCard(
+        analysis,
+        homeTeam,
+        awayTeam,
+        prediction
+      );
+
+    } catch (error) {
+      console.error(
+        "[Dashboard.analyzeFirstMatch]",
+        error
+      );
+
+      this.showMessage(
+        container,
+        "Erreur d'analyse",
+        error?.message || "Une erreur est survenue."
+      );
     }
   },
 
-  renderAnalysisCard(analysis, homeTeam, awayTeam) {
-    const totalMatches = analysis.home.matches + analysis.away.matches;
+  // ==========================================
+  // CARTE GLOBALE
+  // ==========================================
+
+  renderAnalysisCard(
+    analysis,
+    homeTeam,
+    awayTeam,
+    prediction
+  ) {
+    const totalMatches =
+      analysis.home.matches + analysis.away.matches;
+
     const confidence =
       analysis.confidence !== null
         ? analysis.confidence + "%"
@@ -315,47 +398,276 @@ const Dashboard = {
 
     return `
       <article class="analysis-card">
+
         <header class="analysis-header">
-          <span>${homeTeam.name} <small>(domicile)</small></span>
+          <span>
+            ${this.escapeHtml(homeTeam.name)}
+            <small>(domicile)</small>
+          </span>
+
           <span class="analysis-vs">vs</span>
-          <span>${awayTeam.name} <small>(extérieur)</small></span>
+
+          <span>
+            ${this.escapeHtml(awayTeam.name)}
+            <small>(extérieur)</small>
+          </span>
         </header>
 
         <div class="analysis-grid">
-          ${this.renderTeamBlock(analysis.home, analysis.homeForm, "Forme globale")}
-          ${this.renderTeamBlock(analysis.away, analysis.awayForm, "Forme globale")}
+          ${this.renderTeamBlock(
+            analysis.home,
+            analysis.homeForm,
+            "Forme globale"
+          )}
+
+          ${this.renderTeamBlock(
+            analysis.away,
+            analysis.awayForm,
+            "Forme globale"
+          )}
         </div>
 
         <footer class="analysis-footer">
           <span>Échantillon : ${totalMatches} match(s)</span>
-          <span>Confiance : <strong>${confidence}</strong></span>
+          <span>Indice statistique : <strong>${confidence}</strong></span>
         </footer>
+
       </article>
+
+      ${this.renderPrediction(prediction, homeTeam, awayTeam)}
     `;
   },
+
+  // ==========================================
+  // BLOC STATISTIQUES ÉQUIPE
+  // ==========================================
 
   renderTeamBlock(stats, form, label) {
     return `
       <div class="analysis-side">
-        <h4>${label} <small>(${stats.matches} matchs)</small></h4>
-        <p class="analysis-form">Forme (5 derniers) : <strong>${form || "—"}</strong></p>
+
+        <h4>
+          ${label}
+          <small>(${stats.matches} matchs)</small>
+        </h4>
+
+        <p class="analysis-form">
+          Forme récente :
+          <strong>${this.escapeHtml(form || "—")}</strong>
+        </p>
+
         <ul>
-          <li>V / N / D : ${stats.wins} / ${stats.draws} / ${stats.losses}</li>
-          <li>Buts pour : ${stats.goalsFor} (${this.fmt(stats.averageGoalsFor, "/m")})</li>
-          <li>Buts contre : ${stats.goalsAgainst} (${this.fmt(stats.averageGoalsAgainst, "/m")})</li>
-          <li>Clean sheets : ${stats.cleanSheets} (${this.fmt(stats.cleanSheetRate, "%")})</li>
-          <li>Over 2.5 : ${this.fmt(stats.over25Rate, "%")}</li>
-          <li>BTTS : ${this.fmt(stats.bothScoredRate, "%")}</li>
+          <li>V / N / D :
+            ${stats.wins} / ${stats.draws} / ${stats.losses}
+          </li>
+
+          <li>
+            Buts pour :
+            ${stats.goalsFor}
+            (${this.fmt(stats.averageGoalsFor, "/m")})
+          </li>
+
+          <li>
+            Buts contre :
+            ${stats.goalsAgainst}
+            (${this.fmt(stats.averageGoalsAgainst, "/m")})
+          </li>
+
+          <li>
+            Clean sheets :
+            ${stats.cleanSheets}
+            (${this.fmt(stats.cleanSheetRate, "%")})
+          </li>
+
+          <li>
+            Over 2.5 :
+            ${this.fmt(stats.over25Rate, "%")}
+          </li>
+
+          <li>
+            BTTS :
+            ${this.fmt(stats.bothScoredRate, "%")}
+          </li>
         </ul>
+
       </div>
     `;
   },
 
+  // ==========================================
+  // PRÉDICTION POISSON
+  // ==========================================
+
+  renderPrediction(prediction, homeTeam, awayTeam) {
+    if (!prediction) {
+      return `
+        <section class="dashboard-panel">
+          <h3>Prédiction indisponible</h3>
+          <p>Le moteur Poisson n'est pas chargé.</p>
+        </section>
+      `;
+    }
+
+    if (!prediction.available) {
+      return `
+        <section class="dashboard-panel">
+          <h3>Prédiction indisponible</h3>
+          <p>${this.escapeHtml(prediction.reason || "Données insuffisantes.")}</p>
+        </section>
+      `;
+    }
+
+    const p = prediction.probabilities;
+    const xg = prediction.expectedGoals;
+    const confidence = prediction.confidence || {};
+
+    const scores = (prediction.mostLikelyScores || [])
+      .map(item => `
+        <div class="prediction-score">
+          <strong>${this.escapeHtml(item.score)}</strong>
+          <span>${this.fmt(item.probability, "%")}</span>
+        </div>
+      `)
+      .join("");
+
+    return `
+      <section class="dashboard-panel prediction-panel">
+
+        <div class="dashboard-panel-header">
+          <div>
+            <h3 class="dashboard-panel-title">
+              Prédiction statistique — Poisson
+            </h3>
+            <p class="dashboard-panel-subtitle">
+              ${this.escapeHtml(homeTeam.name)}
+              contre
+              ${this.escapeHtml(awayTeam.name)}
+            </p>
+          </div>
+
+          <span class="badge badge-accent">
+            MODÈLE ${this.escapeHtml(prediction.model || "Poisson")}
+          </span>
+        </div>
+
+        <div class="prediction-xg">
+          <div>
+            <span>Buts attendus domicile</span>
+            <strong>${this.fmt(xg.home)}</strong>
+          </div>
+
+          <div>
+            <span>Buts attendus extérieur</span>
+            <strong>${this.fmt(xg.away)}</strong>
+          </div>
+        </div>
+
+        <h4>Probabilités du résultat</h4>
+
+        <div class="prediction-grid">
+          <div class="prediction-stat">
+            <span>Victoire domicile</span>
+            <strong>${this.fmt(p.homeWin, "%")}</strong>
+          </div>
+
+          <div class="prediction-stat">
+            <span>Match nul</span>
+            <strong>${this.fmt(p.draw, "%")}</strong>
+          </div>
+
+          <div class="prediction-stat">
+            <span>Victoire extérieur</span>
+            <strong>${this.fmt(p.awayWin, "%")}</strong>
+          </div>
+        </div>
+
+        <h4>Marchés statistiques</h4>
+
+        <div class="prediction-grid">
+          <div class="prediction-stat">
+            <span>Plus de 2,5 buts</span>
+            <strong>${this.fmt(p.over25, "%")}</strong>
+          </div>
+
+          <div class="prediction-stat">
+            <span>Moins de 2,5 buts</span>
+            <strong>${this.fmt(p.under25, "%")}</strong>
+          </div>
+
+          <div class="prediction-stat">
+            <span>Les deux équipes marquent</span>
+            <strong>${this.fmt(p.bothTeamsScore, "%")}</strong>
+          </div>
+        </div>
+
+        <h4>Scores les plus probables</h4>
+
+        <div class="prediction-scores">
+          ${scores || "<p>Aucun score calculé.</p>"}
+        </div>
+
+        <div class="prediction-confidence">
+          <strong>
+            Disponibilité des données :
+            ${this.fmt(confidence.score, "/100")}
+          </strong>
+
+          <span>
+            Niveau : ${this.escapeHtml(confidence.level || "non défini")}
+          </span>
+
+          <p>
+            ${this.escapeHtml(confidence.message || "")}
+          </p>
+        </div>
+
+        <p class="dashboard-disclaimer">
+          ${this.escapeHtml(prediction.warning || "Estimation statistique indicative.")}
+        </p>
+
+      </section>
+    `;
+  },
+
+  // ==========================================
+  // UTILITAIRES
+  // ==========================================
+
+  showMessage(container, title, message) {
+    container.className = "dashboard-empty";
+
+    container.innerHTML = `
+      <strong>${this.escapeHtml(title)}</strong>
+      <p>${this.escapeHtml(message)}</p>
+    `;
+  },
+
   fmt(value, suffix = "") {
-    if (value === null || value === undefined) return "—";
+    if (value === null || value === undefined) {
+      return "—";
+    }
+
+    if (!Number.isFinite(Number(value))) {
+      return "—";
+    }
+
     return `${value}${suffix}`;
+  },
+
+  escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
   }
 
 };
 
 window.SPORTPULSE_DASHBOARD = Dashboard;
+
+console.log(
+  "SPORTPULSE AI — Dashboard avec prédictions Poisson chargé"
+);
