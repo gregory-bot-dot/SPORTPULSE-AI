@@ -438,7 +438,24 @@ const Matches = {
     "api-ninjas"
   )
 ]);
+      // Récupération indépendante des confrontations directes
+      let h2hMatches = [];
 
+      try {
+        const h2hData = await window.SPORTPULSE_DATA.getHeadToHead(
+          home,
+          away,
+          home,
+          away,
+          league
+        );
+
+        h2hMatches = Array.isArray(h2hData?.response)
+          ? h2hData.response
+          : [];
+      } catch (h2hError) {
+        console.warn("H2H indisponible :", h2hError);
+      }
       const current = document.getElementById("match-modal-body");
 
       if (!current || current.dataset.fixtureId !== fixtureId) return;
