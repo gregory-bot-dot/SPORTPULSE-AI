@@ -1133,13 +1133,24 @@ export default {
       }
 
     } else if (path === "/football/head-to-head") {
-      const home = url.searchParams.get("home");
-      const away = url.searchParams.get("away");
+  const home = url.searchParams.get("home");
+  const away = url.searchParams.get("away");
 
-      if (!home || !away || !/^\d+$/.test(home) ||
-          !/^\d+$/.test(away) || home === away) {
-        return json({ error: "Identifiants des équipes invalides" }, 400);
-      }
+  if (!home || !away) {
+    return json({
+      error: "Identifiants des équipes manquants"
+    }, 400);
+  }
+
+  // Les matchs de secours utilisent des noms plutôt que
+  // les identifiants numériques d'API-Football.
+  if (
+    !/^\d+$/.test(home) ||
+    !/^\d+$/.test(away) ||
+    home === away
+  ) {
+    return getNinjasHeadToHead(url, env);
+  }
 
       endpoint =
         `/fixtures/headtohead?h2h=${encodeURIComponent(home)}-${encodeURIComponent(away)}`;
