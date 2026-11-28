@@ -915,46 +915,71 @@ renderFilteredMatches() {
 },
 
 
-  async loadToday() {
-    const container = document.getElementById("matches-list");
+  
+async loadToday() {
+  const pageContainer = document.getElementById("matches-list");
+  const dashboardContainer = document.getElementById("dashboard-matches");
 
+  [pageContainer, dashboardContainer].forEach(container => {
     if (container) {
       container.innerHTML = `
         <div class="loading-state">
-          <p>Chargement des matchs...</p>
+          ⏳ Récupération des matchs...
         </div>
       `;
     }
+  });
 
-    try {
-      const today = this.selectedDate ||
-        new Date().toISOString().slice(0, 10);
+  try {
+    if (!window.SPORTPULSE_DATA) {
+      throw new Error("Service sportif indisponible.");
+    }
 
-      const data = await window.SPORTPULSE_DATA.getFixtures(today);
+    const date = this.selectedDate || this.getToday();
+    const data = await window.SPORTPULSE_DATA.getFixtures(date);
 
-      this.currentFixtures = Array.isArray(data)
-        ? data
-        : (data?.response || []);
+    this.currentFixtures = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.response)
+        ? data.response
+        : [];
 
+    if (pageContainer) {
       this.renderFilteredMatches();
-    } catch (error) {
-      console.error("Chargement des matchs impossible :", error);
+    }
 
-      if (container) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <p>Impossible de charger les matchs.</p>
-            <button type="button" id="matches-retry">
-              Réessayer
-            </button>
-          </div>
-        `;
-
-        document.getElementById("matches-retry")
-          ?.addEventListener("click", () => this.loadToday());
+    if (dashboardContainer) {
+      if (!this.currentFixtures.length) {
+        dashboardContainer.innerHTML =
+          "<p>Aucun match disponible pour cette date.</p>";
+      } else {
+        dashboardContainer.replaceChildren(
+          this.renderCountryGroups(this.currentFixtures)
+        );
       }
     }
-  },
+
+    if (!this.currentFixtures.length) {
+      console.warn("SPORTPULSE : aucun match retourné.");
+    }
+
+    this.renderDateNavigation();
+
+  } catch (error) {
+    console.error("Erreur chargement matchs :", error);
+
+    const message = `
+      <div class="empty-state">
+        <strong>Erreur de chargement</strong>
+        <p>${this.escapeHTML(error.message || "Erreur inconnue")}</p>
+      </div>
+    `;
+
+    if (pageContainer) pageContainer.innerHTML = message;
+    if (dashboardContainer) dashboardContainer.innerHTML = message;
+  }
+},
+
 
   bindEvents() {
     document.getElementById("matches-refresh")
