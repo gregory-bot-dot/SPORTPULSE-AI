@@ -1,4 +1,3 @@
-
 /* ==========================================
    SPORTPULSE AI — MATCHES ENGINE
    COUNTRY TABS + COMPACT MATCHES + FAVORITES
@@ -1467,6 +1466,61 @@ const Matches = {
 
       container.textContent =
         "Impossible de charger les matchs. Réessayez plus tard.";
+    }
+  },
+
+  // ==========================================
+  // ✅ NOUVEAU — RENDU DE LA PAGE (appelé par app.js)
+  // ==========================================
+
+  render() {
+    return `
+      <div class="matches-page">
+        <header class="matches-page-header">
+          <div>
+            <h2>Live & Matchs</h2>
+            <p class="matches-page-subtitle">Calendrier, scores et analyses par pays.</p>
+          </div>
+        </header>
+
+        <section class="matches-counters">
+          <div class="matches-counter">
+            <span class="matches-counter-label">TOTAL</span>
+            <strong id="matches-total">0</strong>
+          </div>
+          <div class="matches-counter">
+            <span class="matches-counter-label">EN DIRECT</span>
+            <strong id="matches-live">0</strong>
+          </div>
+          <div class="matches-counter">
+            <span class="matches-counter-label">TERMINÉS</span>
+            <strong id="matches-finished">0</strong>
+          </div>
+        </section>
+
+        <div class="matches-filters" role="tablist" aria-label="Filtrer par statut">
+          <button type="button" class="matches-filter active" data-match-filter="all">Tous</button>
+          <button type="button" class="matches-filter" data-match-filter="live">En direct</button>
+          <button type="button" class="matches-filter" data-match-filter="finished">Terminés</button>
+          <button type="button" class="matches-filter" data-match-filter="upcoming">À venir</button>
+        </div>
+
+        <select id="matches-league-select" aria-label="Filtrer par championnat">
+          <option value="all">Tous les championnats</option>
+        </select>
+
+        <div id="matches-page-list" class="matches-page-list"></div>
+      </div>
+    `;
+  },
+
+  // ==========================================
+  // ✅ NOUVEAU — HOOK D'ENTRÉE (appelé par app.js)
+  // ==========================================
+
+  onEnter() {
+    if (!Array.isArray(this.currentFixtures) || this.currentFixtures.length === 0) {
+      this.loadToday("matches-page-list");
     }
   }
 };
