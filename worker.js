@@ -926,6 +926,22 @@ export default {
 
       const cache = caches.default;
       const cacheKey = getCacheKey(url);
+      let ninjasMatches = [];
+
+      const makeNinjasResponse = () => new Response(JSON.stringify({
+        get: "team-form",
+        results: ninjasMatches.length,
+        response: ninjasMatches,
+        provider: "API Ninjas",
+        partial: ninjasMatches.length < 10
+      }), {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Cache-Control": "public, max-age=21600",
+          "X-SPORTPULSE-PROVIDER": "API-Ninjas"
+        }
+      });
 
       try {
         const cached = await getCached(cache, cacheKey);
@@ -945,24 +961,10 @@ export default {
               `&season=${season}&offset=0`;
 
             const matches = await ninjasRequest(ninjasEndpoint, env.API_NINJAS_KEY);
-            const normalized = normalizeNinjasMatches(matches, team, teamName);
+            ninjasMatches = normalizeNinjasMatches(matches, team, teamName);
 
-            if (normalized.length > 0) {
-              const response = new Response(JSON.stringify({
-                get: "team-form",
-                results: normalized.length,
-                response: normalized,
-                provider: "API Ninjas"
-              }), {
-                status: 200,
-                headers: {
-                  ...corsHeaders,
-                  "Cache-Control": "public, max-age=21600",
-                  "X-SPORTPULSE-PROVIDER": "API-Ninjas"
-                }
-              });
-
-              return saveCache(cache, cacheKey, response);
+            if (ninjasMatches.length >= 10) {
+              return saveCache(cache, cacheKey, makeNinjasResponse());
             }
           } catch (ninjasError) {
             console.error("NINJAS TEAM FORM:", ninjasError.message);
@@ -970,9 +972,13 @@ export default {
         }
 
         if (!env.API_FOOTBALL_KEY) {
+          if (ninjasMatches.length > 0) {
+            return saveCache(cache, cacheKey, makeNinjasResponse());
+          }
+
           return json({
-            error: "Clé API-Football non configurée",
-            provider: "API-Football"
+            success: false,
+            error: "Aucune donnée disponible pour cette équipe."
           }, 503);
         }
 
@@ -980,28 +986,60 @@ export default {
         const fallbackEndpoint =
           `/fixtures?team=${encodeURIComponent(team)}&season=${season}`;
 
-        const fallbackData = await footballRequest(
-          fallbackEndpoint,
-          env.API_FOOTBALL_KEY
-        );
+        let footballData;
 
-        if (fallbackData.errors && Object.keys(fallbackData.errors).length > 0) {
-          if (isRateLimitError(fallbackData.errors)) {
-            return rateLimitResponse(cache, cacheKey, fallbackData.errors);
+        try {
+          footballData = await footballRequest(
+            fallbackEndpoint,
+            env.API_FOOTBALL_KEY
+          );
+        } catch (error) {
+          if (ninjasMatches.length > 0) {
+            console.warn("API-FOOTBALL indisponible : conservation des données Ninjas.");
+            return saveCache(cache, cacheKey, makeNinjasResponse());
+          }
+
+          if (error.rateLimit) {
+            return rateLimitResponse(cache, cacheKey, {
+              rateLimit: "Too many requests"
+            });
+          }
+
+          throw error;
+        }
+
+        if (
+          footballData.errors &&
+          Object.keys(footballData.errors).length > 0
+        ) {
+          if (ninjasMatches.length > 0) {
+            return saveCache(cache, cacheKey, makeNinjasResponse());
+          }
+
+          if (isRateLimitError(footballData.errors)) {
+            return rateLimitResponse(cache, cacheKey, footballData.errors);
           }
 
           return json({
-            error: "Impossible de récupérer la forme récente",
+            success: false,
             provider: "API-Football",
-            errors: fallbackData.errors
+            errors: footballData.errors
           }, 502);
         }
 
-        const finalData = getLastTenFinished(fallbackData);
+        const footballMatches = getLastTenFinished(footballData);
+
+        if (
+          ninjasMatches.length > 0 &&
+          ninjasMatches.length > footballMatches.response.length
+        ) {
+          return saveCache(cache, cacheKey, makeNinjasResponse());
+        }
 
         const response = new Response(JSON.stringify({
-          ...finalData,
-          provider: "API-Football"
+          ...footballMatches,
+          provider: "API-Football",
+          partial: footballMatches.response.length < 10
         }), {
           status: 200,
           headers: {
@@ -1016,6 +1054,10 @@ export default {
       } catch (error) {
         console.error("TEAM FORM ERROR:", error);
 
+        if (ninjasMatches.length > 0) {
+          return saveCache(cache, cacheKey, makeNinjasResponse());
+        }
+
         if (error.rateLimit) {
           return rateLimitResponse(cache, cacheKey, {
             rateLimit: "Too many requests"
@@ -1023,6 +1065,7 @@ export default {
         }
 
         return json({
+          success: false,
           error: "Impossible de récupérer la forme récente",
           details: error.message
         }, 502);
