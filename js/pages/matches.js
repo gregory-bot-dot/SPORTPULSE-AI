@@ -982,7 +982,7 @@ async loadToday() {
 
     document.getElementById("matches-search")
       ?.addEventListener("input", event => {
-        this.searchQuery = event.target.value || "";
+       this.searchTerm = event.target.value || "";
         this.renderFilteredMatches();
       });
 
