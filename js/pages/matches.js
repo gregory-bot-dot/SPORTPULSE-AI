@@ -989,7 +989,7 @@ async loadToday() {
     document.querySelectorAll("[data-match-status]")
       .forEach(button => {
         button.addEventListener("click", () => {
-          this.activeStatus = button.dataset.matchStatus;
+          this.currentFilter = button.dataset.matchStatus;
           this.renderFilteredMatches();
         });
       });
