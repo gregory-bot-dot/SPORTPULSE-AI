@@ -124,29 +124,29 @@ const SportsData = {
   },
 
   async getHeadToHead(
-    homeId,
-    awayId,
-    homeName,
-    awayName,
-    league
-  ) {
-    if (!homeId || !awayId || String(homeId) === String(awayId)) {
-      throw new Error("Identifiants des équipes invalides.");
-    }
+  homeId,
+  awayId,
+  homeName,
+  awayName,
+  league
+) {
+  if (!homeId || !awayId || !homeName || !awayName) {
+    throw new Error("Informations des deux équipes manquantes.");
+  }
 
-    const params = new URLSearchParams({
-      home: String(homeId),
-      away: String(awayId)
-    });
+  const params = new URLSearchParams({
+    home: String(homeId),
+    away: String(awayId),
+    homeName: String(homeName),
+    awayName: String(awayName)
+  });
 
-    if (homeName) params.set("homeName", homeName);
-    if (awayName) params.set("awayName", awayName);
-    if (league) params.set("league", league);
+  if (league) params.set("league", league);
 
-    return this.request(
-      `/football/head-to-head?${params.toString()}`
-    );
-  },
+  return this.request(
+    `/football/head-to-head?${params.toString()}`
+  );
+},
 
   getStatus() {
     return this.provider;
