@@ -1360,7 +1360,15 @@ const Matches = {
         : Array.isArray(data?.response)
           ? data.response
           : [];
-
+// Transmettre les matchs récupérés au Dashboard sans nouvel appel API.
+window.dispatchEvent(
+  new CustomEvent("sportpulse:fixtures-loaded", {
+    detail: {
+      fixtures: this.currentFixtures,
+      date
+    }
+  })
+);
       if (pageContainer) {
         this.renderFilteredMatches();
       }
