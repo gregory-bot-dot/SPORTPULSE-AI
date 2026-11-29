@@ -6,10 +6,12 @@
    + MODALE DE DÉTAILS
    + ANALYSE DE SECOURS
    + CONFRONTATIONS DIRECTES H2H
+   + CONSERVATION DES MATCHS EN CAS D'ERREUR
 ========================================== */
 
 const Matches = {
   currentFixtures: [],
+  loadedDate: null,
   currentFilter: "all",
   currentLeague: "all",
   currentCountry: "all",
@@ -1335,40 +1337,55 @@ const Matches = {
     const dashboardContainer =
       document.getElementById("dashboard-matches");
 
-    [pageContainer, dashboardContainer].forEach(container => {
-      if (container) {
-        container.innerHTML = `
-          <div class="loading-state">
-            ⏳ Récupération des matchs...
-          </div>
-        `;
-      }
-    });
+    const date = this.selectedDate || this.getToday();
+
+    // Vérifier si nous avons déjà des matchs pour cette date.
+    const hasExistingMatches =
+      this.loadedDate === date &&
+      Array.isArray(this.currentFixtures) &&
+      this.currentFixtures.length > 0;
+
+    // Ne pas effacer les matchs déjà affichés.
+    if (!hasExistingMatches) {
+      [pageContainer, dashboardContainer].forEach(container => {
+        if (container) {
+          container.innerHTML = `
+            <div class="loading-state">
+              ⏳ Récupération des matchs...
+            </div>
+          `;
+        }
+      });
+    }
 
     try {
       if (!window.SPORTPULSE_DATA) {
         throw new Error("Service sportif indisponible.");
       }
 
-      const date = this.selectedDate || this.getToday();
-
       const data =
         await window.SPORTPULSE_DATA.getFixtures(date);
 
-      this.currentFixtures = Array.isArray(data)
+      const newFixtures = Array.isArray(data)
         ? data
         : Array.isArray(data?.response)
           ? data.response
           : [];
-// Transmettre les matchs récupérés au Dashboard sans nouvel appel API.
-window.dispatchEvent(
-  new CustomEvent("sportpulse:fixtures-loaded", {
-    detail: {
-      fixtures: this.currentFixtures,
-      date
-    }
-  })
-);
+
+      // Mettre à jour les matchs après réception des données.
+      this.currentFixtures = newFixtures;
+      this.loadedDate = date;
+
+      // Transmettre les matchs au Dashboard sans nouvel appel API.
+      window.dispatchEvent(
+        new CustomEvent("sportpulse:fixtures-loaded", {
+          detail: {
+            fixtures: this.currentFixtures,
+            date
+          }
+        })
+      );
+
       if (pageContainer) {
         this.renderFilteredMatches();
       }
@@ -1399,6 +1416,41 @@ window.dispatchEvent(
 
     } catch (error) {
       console.error("Erreur chargement matchs :", error);
+
+      // Conserver les anciens matchs si la date correspond.
+      if (
+        this.loadedDate === date &&
+        Array.isArray(this.currentFixtures) &&
+        this.currentFixtures.length > 0
+      ) {
+        if (pageContainer) {
+          this.renderFilteredMatches();
+        }
+
+        if (dashboardContainer) {
+          dashboardContainer.replaceChildren(
+            this.renderCountryGroups(this.currentFixtures)
+          );
+        }
+
+        const warning = document.createElement("div");
+
+        warning.className = "empty-state";
+        warning.innerHTML = `
+          <strong>Actualisation momentanément indisponible</strong>
+          <p>Les derniers matchs récupérés sont conservés.</p>
+        `;
+
+        if (pageContainer) {
+          pageContainer.prepend(warning.cloneNode(true));
+        }
+
+        if (dashboardContainer) {
+          dashboardContainer.prepend(warning);
+        }
+
+        return;
+      }
 
       const message = `
         <div class="empty-state">
