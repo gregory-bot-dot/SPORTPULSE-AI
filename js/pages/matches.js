@@ -7,6 +7,7 @@
    + ANALYSE DE SECOURS
    + CONFRONTATIONS DIRECTES H2H
    + CONSERVATION DES MATCHS EN CAS D'ERREUR
+   + CACHE LOCAL ET RESTAURATION AUTOMATIQUE
 ========================================== */
 
 const Matches = {
@@ -174,6 +175,120 @@ const Matches = {
     this.selectedDate = this.addDays(base, offset);
 
     this.loadToday();
+  },
+
+  // ==========================================
+  // CACHE LOCAL DES MATCHS
+  // ==========================================
+
+  getFixturesStorageKey(date) {
+    return `sportpulse-fixtures-${date}`;
+  },
+
+  saveCachedFixtures(date, fixtures) {
+    if (!Array.isArray(fixtures) || !fixtures.length) return;
+
+    try {
+      const payload = {
+        date,
+        savedAt: Date.now(),
+        fixtures
+      };
+
+      localStorage.setItem(
+        this.getFixturesStorageKey(date),
+        JSON.stringify(payload)
+      );
+
+      this.cleanFixturesCache();
+
+    } catch (error) {
+      console.warn("Sauvegarde locale des matchs impossible :", error);
+    }
+  },
+
+  restoreCachedFixtures(date) {
+    try {
+      const raw = localStorage.getItem(
+        this.getFixturesStorageKey(date)
+      );
+
+      if (!raw) return false;
+
+      const cached = JSON.parse(raw);
+
+      if (
+        cached.date !== date ||
+        !Array.isArray(cached.fixtures) ||
+        !cached.fixtures.length
+      ) {
+        return false;
+      }
+
+      this.currentFixtures = cached.fixtures;
+      this.loadedDate = date;
+
+      return true;
+
+    } catch (error) {
+      console.warn("Lecture du cache des matchs impossible :", error);
+      return false;
+    }
+  },
+
+  clearCachedFixtures(date) {
+    try {
+      localStorage.removeItem(
+        this.getFixturesStorageKey(date)
+      );
+    } catch (error) {
+      console.warn("Suppression du cache impossible :", error);
+    }
+  },
+
+  cleanFixturesCache() {
+    try {
+      const prefix = "sportpulse-fixtures-";
+      const entries = [];
+
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+
+        if (!key || !key.startsWith(prefix)) continue;
+
+        try {
+          const value = JSON.parse(localStorage.getItem(key));
+
+          entries.push({
+            key,
+            savedAt: Number(value?.savedAt || 0)
+          });
+        } catch (error) {
+          localStorage.removeItem(key);
+        }
+      }
+
+      entries.sort((a, b) => b.savedAt - a.savedAt);
+
+      entries.slice(10).forEach(entry => {
+        localStorage.removeItem(entry.key);
+      });
+
+    } catch (error) {
+      console.warn("Nettoyage du cache impossible :", error);
+    }
+  },
+
+  dispatchFixturesLoaded(date) {
+    window.dispatchEvent(
+      new CustomEvent("sportpulse:fixtures-loaded", {
+        detail: {
+          fixtures: this.currentFixtures,
+          date,
+          cached: true
+        }
+      })
+    );
   },
 
   // ==========================================
@@ -640,7 +755,6 @@ const Matches = {
         throw new Error("Le module de données n'est pas disponible.");
       }
 
-      // Récupération des formes récentes
       const [homeData, awayData] = await Promise.all([
         window.SPORTPULSE_DATA.getTeamForm(
           home,
@@ -657,7 +771,6 @@ const Matches = {
         )
       ]);
 
-      // Récupération indépendante des confrontations directes
       let h2hMatches = [];
 
       try {
@@ -703,10 +816,6 @@ const Matches = {
       const af = engine.getFormString(awayData, away);
 
       const prediction = predictor.predict(hs, as);
-
-      // ==========================================
-      // PANNEAUX DE FORME
-      // ==========================================
 
       const panel = (name, stats, form) => `
         <section style="
@@ -757,10 +866,6 @@ const Matches = {
           </p>
         </section>
       `;
-
-      // ==========================================
-      // CONFRONTATIONS DIRECTES H2H
-      // ==========================================
 
       const h2hHTML = `
         <h3 style="color:#B6F34A;margin:22px 0 12px;">
@@ -833,10 +938,6 @@ const Matches = {
           }
         </section>
       `;
-
-      // ==========================================
-      // PRÉDICTION POISSON
-      // ==========================================
 
       let predictionHTML = `
         <h3 style="color:#B6F34A;margin:20px 0 10px;">
@@ -932,10 +1033,6 @@ const Matches = {
           </p>
         `;
       }
-
-      // ==========================================
-      // AFFICHAGE FINAL
-      // ==========================================
 
       current.innerHTML = `
         <h3 style="color:#B6F34A;">
@@ -1124,8 +1221,6 @@ const Matches = {
         color: #fca5a5;
       }
 
-      /* BARRE DE RECHERCHE */
-
       .matches-search-container {
         display: block !important;
         width: 100% !important;
@@ -1151,8 +1246,6 @@ const Matches = {
         color: #9ca3af !important;
       }
 
-      /* FILTRES */
-
       .matches-status-filters {
         display: flex !important;
         flex-wrap: wrap !important;
@@ -1166,8 +1259,6 @@ const Matches = {
         padding: 10px !important;
         border-radius: 10px !important;
       }
-
-      /* DATE */
 
       .matches-toolbar {
         display: flex !important;
@@ -1328,7 +1419,7 @@ const Matches = {
   },
 
   // ==========================================
-  // CHARGEMENT DES MATCHS
+  // CHARGEMENT DES MATCHS + CACHE
   // ==========================================
 
   async loadToday() {
@@ -1339,7 +1430,36 @@ const Matches = {
 
     const date = this.selectedDate || this.getToday();
 
-    // Vérifier si nous avons déjà des matchs pour cette date.
+    // Restaurer le cache si les matchs ne sont pas déjà en mémoire.
+    if (
+      this.loadedDate !== date ||
+      !Array.isArray(this.currentFixtures) ||
+      !this.currentFixtures.length
+    ) {
+      this.restoreCachedFixtures(date);
+    }
+
+    // Réafficher immédiatement les matchs sauvegardés.
+    const hasCachedMatches =
+      this.loadedDate === date &&
+      Array.isArray(this.currentFixtures) &&
+      this.currentFixtures.length > 0;
+
+    if (hasCachedMatches) {
+      if (pageContainer) {
+        this.renderFilteredMatches();
+      }
+
+      if (dashboardContainer) {
+        dashboardContainer.replaceChildren(
+          this.renderCountryGroups(this.currentFixtures)
+        );
+      }
+
+      // Synchroniser les compteurs et modules du Dashboard.
+      this.dispatchFixturesLoaded(date);
+    }
+
     const hasExistingMatches =
       this.loadedDate === date &&
       Array.isArray(this.currentFixtures) &&
@@ -1376,12 +1496,21 @@ const Matches = {
       this.currentFixtures = newFixtures;
       this.loadedDate = date;
 
-      // Transmettre les matchs au Dashboard sans nouvel appel API.
+      // Sauvegarder les résultats non vides.
+      if (newFixtures.length) {
+        this.saveCachedFixtures(date, newFixtures);
+      } else {
+        // Une réponse valide sans match remplace l'ancien cache.
+        this.clearCachedFixtures(date);
+      }
+
+      // Transmettre les matchs au Dashboard.
       window.dispatchEvent(
         new CustomEvent("sportpulse:fixtures-loaded", {
           detail: {
             fixtures: this.currentFixtures,
-            date
+            date,
+            cached: false
           }
         })
       );
@@ -1417,7 +1546,7 @@ const Matches = {
     } catch (error) {
       console.error("Erreur chargement matchs :", error);
 
-      // Conserver les anciens matchs si la date correspond.
+      // Conserver les matchs restaurés ou déjà chargés pour cette date.
       if (
         this.loadedDate === date &&
         Array.isArray(this.currentFixtures) &&
@@ -1448,6 +1577,8 @@ const Matches = {
         if (dashboardContainer) {
           dashboardContainer.prepend(warning);
         }
+
+        this.dispatchFixturesLoaded(date);
 
         return;
       }
