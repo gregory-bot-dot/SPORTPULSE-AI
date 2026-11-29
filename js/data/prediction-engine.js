@@ -1,17 +1,22 @@
 
 /* ==========================================
    SPORTPULSE AI — PREDICTION ENGINE
-   Modèle Poisson + données statistiques réelles
-   Version 1.0
+   Modèle Poisson amélioré
+   Pondération domicile / extérieur
+   Correction des petits échantillons
+   Indice de qualité des données
+   Version 1.1
 ========================================== */
 
 const PredictionEngine = {
 
-  // Réglages du modèle
   MAX_GOALS: 7,
   MIN_MATCHES: 3,
 
-  // Moyenne sécurisée
+  // ==========================================
+  // OUTILS DE CALCUL
+  // ==========================================
+
   average(values) {
     const valid = values.filter(
       value => Number.isFinite(value) && value >= 0
@@ -23,49 +28,99 @@ const PredictionEngine = {
       / valid.length;
   },
 
-  // Sélection des statistiques domicile / extérieur
-  getTeamRates(stats, venue) {
-    if (!stats || !stats.matches) return null;
+  clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  },
 
-    const overallScored = stats.averageGoalsFor;
-    const overallConceded = stats.averageGoalsAgainst;
+  round(value, decimals = 2) {
+    return Number(value.toFixed(decimals));
+  },
+
+  // ==========================================
+  // STATISTIQUES DOMICILE / EXTÉRIEUR
+  // ==========================================
+
+  getTeamRates(stats, venue) {
+    if (!stats || !Number.isFinite(Number(stats.matches))) {
+      return null;
+    }
+
+    const overallScored = Number(stats.averageGoalsFor);
+    const overallConceded = Number(stats.averageGoalsAgainst);
+
+    const hasOverall =
+      Number.isFinite(overallScored) &&
+      Number.isFinite(overallConceded);
 
     const venueStats = stats[venue];
 
-    // On utilise les statistiques du lieu uniquement
-    // si au moins deux matchs sont disponibles.
-    if (
-      venueStats &&
-      venueStats.matches >= 2 &&
-      Number.isFinite(venueStats.averageGoalsFor) &&
-      Number.isFinite(venueStats.averageGoalsAgainst)
-    ) {
+    const venueScored = Number(venueStats?.averageGoalsFor);
+    const venueConceded = Number(venueStats?.averageGoalsAgainst);
+    const venueMatches = Number(venueStats?.matches || 0);
+
+    const hasVenue =
+      venueMatches >= 2 &&
+      Number.isFinite(venueScored) &&
+      Number.isFinite(venueConceded);
+
+    if (hasVenue && hasOverall) {
+
+      // Plus l'échantillon domicile/extérieur est grand,
+      // plus il influence l'estimation.
+      const venueWeight = this.clamp(
+        venueMatches / (venueMatches + 3),
+        0.35,
+        0.65
+      );
+
+      const overallWeight = 1 - venueWeight;
+
       return {
-        scored: venueStats.averageGoalsFor,
-        conceded: venueStats.averageGoalsAgainst,
-        sample: venueStats.matches,
-        source: venue
+        scored:
+          venueScored * venueWeight +
+          overallScored * overallWeight,
+
+        conceded:
+          venueConceded * venueWeight +
+          overallConceded * overallWeight,
+
+        sample: venueMatches,
+        source: "mixed",
+        venueWeight: this.round(venueWeight, 2)
       };
     }
 
-    if (
-      Number.isFinite(overallScored) &&
-      Number.isFinite(overallConceded)
-    ) {
+    if (hasVenue) {
+      return {
+        scored: venueScored,
+        conceded: venueConceded,
+        sample: venueMatches,
+        source: venue,
+        venueWeight: 1
+      };
+    }
+
+    if (hasOverall) {
       return {
         scored: overallScored,
         conceded: overallConceded,
-        sample: stats.matches,
-        source: "overall"
+        sample: Number(stats.matches),
+        source: "overall",
+        venueWeight: 0
       };
     }
 
     return null;
   },
 
-  // Loi de Poisson
+  // ==========================================
+  // LOI DE POISSON
+  // ==========================================
+
   poisson(lambda, goals) {
-    if (!Number.isFinite(lambda) || lambda < 0) return 0;
+    if (!Number.isFinite(lambda) || lambda < 0) {
+      return 0;
+    }
 
     let factorial = 1;
 
@@ -80,14 +135,24 @@ const PredictionEngine = {
     );
   },
 
-  // Distribution des scores
+  // ==========================================
+  // MATRICE DES SCORES
+  // ==========================================
+
   buildScoreMatrix(homeLambda, awayLambda) {
     const matrix = [];
     let total = 0;
 
-    for (let homeGoals = 0; homeGoals <= this.MAX_GOALS; homeGoals++) {
-      for (let awayGoals = 0; awayGoals <= this.MAX_GOALS; awayGoals++) {
-
+    for (
+      let homeGoals = 0;
+      homeGoals <= this.MAX_GOALS;
+      homeGoals++
+    ) {
+      for (
+        let awayGoals = 0;
+        awayGoals <= this.MAX_GOALS;
+        awayGoals++
+      ) {
         const probability =
           this.poisson(homeLambda, homeGoals) *
           this.poisson(awayLambda, awayGoals);
@@ -102,7 +167,7 @@ const PredictionEngine = {
       }
     }
 
-    // Normalisation pour compenser les scores au-delà de la grille.
+    // Normalisation de la matrice.
     if (total > 0) {
       matrix.forEach(score => {
         score.probability /= total;
@@ -112,12 +177,15 @@ const PredictionEngine = {
     return matrix;
   },
 
-  // Niveau de fiabilité basé sur les échantillons disponibles
+  // ==========================================
+  // QUALITÉ DES DONNÉES
+  // ==========================================
+
   getConfidence(homeStats, awayStats, homeRates, awayRates) {
-    const minimum = Math.min(
-      homeStats.matches,
-      awayStats.matches
-    );
+    const homeMatches = Number(homeStats.matches || 0);
+    const awayMatches = Number(awayStats.matches || 0);
+
+    const minimum = Math.min(homeMatches, awayMatches);
 
     const venueMinimum = Math.min(
       homeRates.sample,
@@ -128,33 +196,151 @@ const PredictionEngine = {
       return {
         level: "insuffisant",
         score: 0,
-        message: "Pas assez de matchs pour produire une estimation fiable."
+        message: "Au moins trois matchs terminés par équipe sont nécessaires."
       };
     }
 
-    let score = 30;
+    // Cet indice mesure la disponibilité des données,
+    // pas la probabilité qu'un pronostic soit correct.
+    let score = 25;
 
     score += Math.min(minimum, 10) * 5;
 
-    if (homeRates.source !== "overall") score += 5;
-    if (awayRates.source !== "overall") score += 5;
+    score += Math.min(venueMinimum, 5) * 2;
 
-    if (venueMinimum >= 3) score += 5;
+    if (
+      homeRates.source === "mixed" &&
+      awayRates.source === "mixed"
+    ) {
+      score += 3;
+    }
 
-    score = Math.min(score, 75);
+    score = this.clamp(score, 0, 85);
 
-    let level = "limité";
+    let level = "limitée";
 
-    if (score >= 65) level = "modéré";
+    if (score >= 70) {
+      level = "bonne";
+    } else if (score >= 50) {
+      level = "modérée";
+    }
 
     return {
       level,
       score,
-      message: "Fiabilité indicative : elle dépend de la quantité et de la qualité des données disponibles."
+      message:
+        "Indice de qualité des données uniquement. " +
+        "Il ne représente pas une garantie de réussite."
     };
   },
 
-  // Fonction principale
+  // ==========================================
+  // CALCUL DES PROBABILITÉS
+  // ==========================================
+
+  calculateProbabilities(matrix) {
+    let homeWin = 0;
+    let draw = 0;
+    let awayWin = 0;
+    let over15 = 0;
+    let over25 = 0;
+    let under25 = 0;
+    let bothTeamsScore = 0;
+
+    for (const score of matrix) {
+      const home = score.homeGoals;
+      const away = score.awayGoals;
+      const probability = score.probability;
+
+      if (home > away) {
+        homeWin += probability;
+      } else if (home === away) {
+        draw += probability;
+      } else {
+        awayWin += probability;
+      }
+
+      if (home + away >= 2) {
+        over15 += probability;
+      }
+
+      if (home + away >= 3) {
+        over25 += probability;
+      }
+
+      if (home + away <= 2) {
+        under25 += probability;
+      }
+
+      if (home > 0 && away > 0) {
+        bothTeamsScore += probability;
+      }
+    }
+
+    const percent = value =>
+      this.round(value * 100, 1);
+
+    return {
+      homeWin: percent(homeWin),
+      draw: percent(draw),
+      awayWin: percent(awayWin),
+      over15: percent(over15),
+      over25: percent(over25),
+      under25: percent(under25),
+      bothTeamsScore: percent(bothTeamsScore),
+      atLeastOneCleanSheet: percent(1 - bothTeamsScore)
+    };
+  },
+
+  // ==========================================
+  // SCORES LES PLUS PROBABLES
+  // ==========================================
+
+  getMostLikelyScores(matrix) {
+    return [...matrix]
+      .sort((a, b) => b.probability - a.probability)
+      .slice(0, 5)
+      .map(score => ({
+        score: `${score.homeGoals}-${score.awayGoals}`,
+        probability: this.round(
+          score.probability * 100,
+          1
+        )
+      }));
+  },
+
+  // ==========================================
+  // ISSUE LA PLUS PROBABLE
+  // ==========================================
+
+  getMostLikelyOutcome(probabilities) {
+    const outcomes = [
+      {
+        key: "homeWin",
+        label: "Victoire domicile",
+        probability: probabilities.homeWin
+      },
+      {
+        key: "draw",
+        label: "Match nul",
+        probability: probabilities.draw
+      },
+      {
+        key: "awayWin",
+        label: "Victoire extérieur",
+        probability: probabilities.awayWin
+      }
+    ];
+
+    return outcomes.sort(
+      (a, b) => b.probability - a.probability
+    )[0];
+  },
+
+  // ==========================================
+  // FONCTION PRINCIPALE
+  // ==========================================
+
   predict(homeStats, awayStats) {
 
     if (!homeStats || !awayStats) {
@@ -164,86 +350,86 @@ const PredictionEngine = {
       };
     }
 
+    const homeMatches = Number(homeStats.matches || 0);
+    const awayMatches = Number(awayStats.matches || 0);
+
     if (
-      homeStats.matches < this.MIN_MATCHES ||
-      awayStats.matches < this.MIN_MATCHES
+      homeMatches < this.MIN_MATCHES ||
+      awayMatches < this.MIN_MATCHES
     ) {
       return {
         available: false,
-        reason: "Au moins trois matchs terminés par équipe sont nécessaires.",
-        homeMatches: homeStats.matches || 0,
-        awayMatches: awayStats.matches || 0
+        reason:
+          "Au moins trois matchs terminés par équipe sont nécessaires.",
+        homeMatches,
+        awayMatches
       };
     }
 
-    const homeRates = this.getTeamRates(homeStats, "home");
-    const awayRates = this.getTeamRates(awayStats, "away");
+    const homeRates = this.getTeamRates(
+      homeStats,
+      "home"
+    );
+
+    const awayRates = this.getTeamRates(
+      awayStats,
+      "away"
+    );
 
     if (!homeRates || !awayRates) {
       return {
         available: false,
-        reason: "Données offensives ou défensives insuffisantes."
+        reason:
+          "Données offensives ou défensives insuffisantes.",
+        homeMatches,
+        awayMatches
       };
     }
 
-    // Estimation des buts attendus.
-    // Attaque domicile confrontée à la défense extérieure.
-    const expectedHomeGoals = Math.max(
+    // ==========================================
+    // BUTS ATTENDUS
+    // ==========================================
+
+    // Attaque domicile contre défense extérieure.
+    const rawHomeGoals =
+      (homeRates.scored + awayRates.conceded) / 2;
+
+    // Attaque extérieure contre défense domicile.
+    const rawAwayGoals =
+      (awayRates.scored + homeRates.conceded) / 2;
+
+    // Avantage domicile modéré.
+    const HOME_ADVANTAGE = 1.08;
+
+    const expectedHomeGoals = this.clamp(
+      rawHomeGoals * HOME_ADVANTAGE,
       0.15,
-      Math.min(
-        4.5,
-        (homeRates.scored + awayRates.conceded) / 2
-      )
+      4.5
     );
 
-    // Attaque extérieure confrontée à la défense domicile.
-    const expectedAwayGoals = Math.max(
+    const expectedAwayGoals = this.clamp(
+      rawAwayGoals,
       0.15,
-      Math.min(
-        4.5,
-        (awayRates.scored + homeRates.conceded) / 2
-      )
+      4.5
     );
+
+    // ==========================================
+    // MATRICE ET PROBABILITÉS
+    // ==========================================
 
     const matrix = this.buildScoreMatrix(
       expectedHomeGoals,
       expectedAwayGoals
     );
 
-    let homeWin = 0;
-    let draw = 0;
-    let awayWin = 0;
-    let over25 = 0;
-    let bothTeamsScore = 0;
+    const probabilities =
+      this.calculateProbabilities(matrix);
 
-    for (const score of matrix) {
+    const topScores =
+      this.getMostLikelyScores(matrix);
 
-      if (score.homeGoals > score.awayGoals) {
-        homeWin += score.probability;
-      } else if (score.homeGoals === score.awayGoals) {
-        draw += score.probability;
-      } else {
-        awayWin += score.probability;
-      }
-
-      if (score.homeGoals + score.awayGoals >= 3) {
-        over25 += score.probability;
-      }
-
-      if (score.homeGoals > 0 && score.awayGoals > 0) {
-        bothTeamsScore += score.probability;
-      }
-    }
-
-    const topScores = [...matrix]
-      .sort((a, b) => b.probability - a.probability)
-      .slice(0, 5)
-      .map(score => ({
-        score: `${score.homeGoals}-${score.awayGoals}`,
-        probability: Number(
-          (score.probability * 100).toFixed(1)
-        )
-      }));
+    const mostLikelyOutcome =
+      this.getMostLikelyOutcome(probabilities);
 
     const confidence = this.getConfidence(
       homeStats,
@@ -252,48 +438,53 @@ const PredictionEngine = {
       awayRates
     );
 
-    const percent = value => Number(
-      (value * 100).toFixed(1)
-    );
+    // ==========================================
+    // RÉSULTAT
+    // ==========================================
 
     return {
       available: true,
 
       model: "Poisson",
-      version: "1.0",
+      version: "1.1",
 
       expectedGoals: {
-        home: Number(expectedHomeGoals.toFixed(2)),
-        away: Number(expectedAwayGoals.toFixed(2))
+        home: this.round(expectedHomeGoals, 2),
+        away: this.round(expectedAwayGoals, 2)
       },
 
-      probabilities: {
-        homeWin: percent(homeWin),
-        draw: percent(draw),
-        awayWin: percent(awayWin),
-        over25: percent(over25),
-        under25: percent(1 - over25),
-        bothTeamsScore: percent(bothTeamsScore),
-        atLeastOneCleanSheet: percent(1 - bothTeamsScore)
-      },
+      probabilities,
+
+      mostLikelyOutcome,
 
       mostLikelyScores: topScores,
 
       confidence,
 
       data: {
-        homeMatches: homeStats.matches,
-        awayMatches: awayStats.matches,
+        homeMatches,
+        awayMatches,
+
+        homeVenueMatches: homeRates.sample,
+        awayVenueMatches: awayRates.sample,
+
         homeSource: homeRates.source,
-        awaySource: awayRates.source
+        awaySource: awayRates.source,
+
+        homeVenueWeight: homeRates.venueWeight,
+        awayVenueWeight: awayRates.venueWeight
       },
 
-      warning: "Estimation statistique indicative, non garantie. Ce modèle ne constitue pas un conseil de pari."
+      warning:
+        "Estimation statistique indicative. " +
+        "Les probabilités ne garantissent aucun résultat. " +
+        "Ce modèle ne constitue pas un conseil de pari."
     };
   }
-
 };
 
 window.SPORTPULSE_PREDICTION = PredictionEngine;
 
-console.log("SPORTPULSE AI — Moteur prédictif chargé");
+console.log(
+  "SPORTPULSE AI — Moteur prédictif v1.1 chargé"
+);
